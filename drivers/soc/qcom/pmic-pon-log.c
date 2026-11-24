@@ -12,6 +12,12 @@
 #include <linux/of_device.h>
 #include <linux/platform_device.h>
 #include <linux/string.h>
+#include <linux/of_platform.h>
+#ifdef CONFIG_MOT_PON_LOG
+#include <linux/seq_file.h>
+#include <linux/proc_fs.h>
+#endif
+#include <linux/moduleparam.h>
 
 /* SDAM NVMEM register offsets: */
 #define REG_SDAM_COUNT		0x45
@@ -234,6 +240,17 @@ static bool pmic_pon_event_is_secondary_fault(u8 event)
 	return event >= PMIC_PON_EVENT_PMIC_FAULT_MIN &&
 			event <= PMIC_PON_EVENT_PMIC_FAULT_MAX;
 }
+
+#ifdef CONFIG_MOT_PON_LOG
+
+#define PON_LOG_BUF_SIZE  500
+static u16	pon_log_buf_idx = 0;
+static char	pon_log_buf[PON_LOG_BUF_SIZE];
+static struct proc_dir_entry *procfs_file;
+#endif
+
+static int enable_pmic_fault_panic = 0;
+module_param(enable_pmic_fault_panic, int, 0644);
 
 static bool pmic_pon_entry_is_important(const struct pmic_pon_log_entry *entry)
 {
@@ -500,10 +517,18 @@ static int pmic_pon_log_parse_entry(const struct pmic_pon_log_entry *entry,
 		break;
 	}
 
-	if (is_important)
+	if (is_important) {
 		pr_info("PMIC PON log: %s\n", buf);
-	else
+#ifdef CONFIG_MOT_PON_LOG
+		if (pon_log_buf_idx < PON_LOG_BUF_SIZE) {
+			int written = scnprintf(pon_log_buf + pon_log_buf_idx, PON_LOG_BUF_SIZE - pon_log_buf_idx, "%s\n", buf);
+			pon_log_buf_idx += written;
+		}
+#endif
+	}
+	else {
 		pr_debug("PMIC PON log: %s\n", buf);
+	}
 
 	if (entry->state < ARRAY_SIZE(pmic_pon_state_label))
 		ipc_log_string(ipc_log, "State=%s; %s\n",
@@ -581,8 +606,22 @@ static int pmic_pon_log_parse(struct pmic_pon_log_dev *pon_dev)
 	return 0;
 }
 
+static unsigned int mmi_get_boot_seq(void)
+{
+	unsigned int boot_seq = 0;
+	struct device_node *n = of_find_node_by_path("/chosen");
+
+	if (n == NULL)
+		return 0;
+
+	of_property_read_u32(n, "mmi,boot_seq", &boot_seq);
+	of_node_put(n);
+	return boot_seq;
+}
+
 #define FAULT_REASON2_FAULT_N_MASK			BIT(3)
 #define FAULT_REASON2_RESTART_PON_MASK			BIT(6)
+#define PON_PBL_STATUS_XVDD_DVDD	0xC0 //bit6 and bit7 in pmic_pon_pon_pbl_status
 
 /* Trigger a kernel panic if the last power off was caused by a PMIC fault. */
 static void pmic_pon_log_fault_panic(struct pmic_pon_log_dev *pon_dev)
@@ -623,6 +662,9 @@ static void pmic_pon_log_fault_panic(struct pmic_pon_log_dev *pon_dev)
 	 * Check if a fault event occurred between the previous and last PON
 	 * success events.  Trigger a kernel panic if so.
 	 */
+	bool flag_xvdd_reset = false;
+	const char *label = NULL;
+	u16 data;
 	for (i = prev_pon_success; i <= last_pon_success; i++) {
 		switch (pon_dev->log[i].event) {
 		case PMIC_PON_EVENT_FAULT_REASON_1_2:
@@ -670,11 +712,47 @@ static void pmic_pon_log_fault_panic(struct pmic_pon_log_dev *pon_dev)
 					buf);
 			}
 			break;
+		case PMIC_PON_EVENT_FUNDAMENTAL_RESET:
+			if (pon_dev->log[i].data1 & PON_PBL_STATUS_XVDD_DVDD) {
+				flag_xvdd_reset = true;
+			}
+			break;
+		case PMIC_PON_EVENT_PON_TRIGGER_RECEIVED:
+			data = (pon_dev->log[i].data1 << 8) | pon_dev->log[i].data0;
+			for (int k = 0; k < ARRAY_SIZE(pmic_pon_pon_trigger_map); k++) {
+				if (pmic_pon_pon_trigger_map[k].code == data) {
+					label = pmic_pon_pon_trigger_map[k].label;
+					break;
+				}
+			}
+			// two events:fundatmental reset:xvdd,vdd, usb charger
+			if(label && strcmp(label,"USB_CHARGER") == 0 && flag_xvdd_reset) {
+				pr_warn("PMIC PON log: find xvdd drop with usb charger reason, boot_seq:%d", mmi_get_boot_seq());
+			}
+			break;
 		default:
 			break;
 		}
 	}
 }
+
+#ifdef CONFIG_MOT_PON_LOG
+static int pmic_pon_log_seq_show(struct seq_file *f, void *ptr)
+{
+	seq_printf(f, "%s", pon_log_buf);
+	return 0;
+}
+
+static int pmic_pon_log_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, pmic_pon_log_seq_show, inode->i_private);
+}
+
+static const struct proc_ops pmic_pon_log_operations = {
+	.proc_open		= pmic_pon_log_open,
+	.proc_read		= seq_read,
+};
+#endif
 
 static int pmic_pon_log_probe(struct platform_device *pdev)
 {
@@ -748,8 +826,16 @@ static int pmic_pon_log_probe(struct platform_device *pdev)
 		dev_err(&pdev->dev, "PMIC PON log parsing failed, ret=%d\n",
 			ret);
 
-	if (of_property_read_bool(pdev->dev.of_node, "qcom,pmic-fault-panic"))
+	pr_info("PMIC PON log: enable_pmic_fault_panic=%d",enable_pmic_fault_panic);
+	//if (of_property_read_bool(pdev->dev.of_node, "qcom,pmic-fault-panic"))
+	if (enable_pmic_fault_panic)
 		pmic_pon_log_fault_panic(pon_dev);
+
+#ifdef CONFIG_MOT_PON_LOG
+	/* Create the procfs file at /proc/driver/mot_pon_log */
+	procfs_file = proc_create("driver/mot_pon_log",
+		0440, NULL, &pmic_pon_log_operations);
+#endif
 
 	return ret;
 }
@@ -759,6 +845,12 @@ static void pmic_pon_log_remove(struct platform_device *pdev)
 	struct pmic_pon_log_dev *pon_dev = platform_get_drvdata(pdev);
 
 	ipc_log_context_destroy(pon_dev->ipc_log);
+
+#ifdef CONFIG_MOT_PON_LOG
+	if (procfs_file)
+		remove_proc_entry("driver/mot_pon_log", NULL);
+#endif
+
 }
 
 static const struct of_device_id pmic_pon_log_of_match[] = {

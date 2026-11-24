@@ -4,8 +4,6 @@ canoe_consolidate_config = {
     "CONFIG_CMA_DEBUGFS": "y",
     "CONFIG_CORESIGHT_SOURCE_ETM4X": "m",
     "CONFIG_CPU_IDLE_SIMPLE_GOV_QCOM_LPM": "m",
-    "CONFIG_DEBUG_PAGEALLOC": "y",
-    "CONFIG_DEBUG_PAGEALLOC_ENABLE_DEFAULT": "y",
     "CONFIG_DEBUG_SPINLOCK": "y",
     "CONFIG_DETECT_HUNG_TASK": "y",
     "CONFIG_IOMMU_TLBSYNC_DEBUG": "y",
@@ -25,4 +23,5 @@ canoe_consolidate_config = {
     "CONFIG_TORTURE_TEST": "m",
     "CONFIG_UFS_DBG": "y",
     "CONFIG_USB_LINK_LAYER_TEST": "m",
+    "CONFIG_SCHED_WALT_MIDPOINT": "m",
 }

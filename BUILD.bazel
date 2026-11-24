@@ -202,7 +202,7 @@ ddk_uapi_headers_cc_library(
 
 hermetic_genrule(
     name = "kconfig.msm.generated",
-    srcs = glob(["**/Kconfig*"]),
+    srcs = glob(["**/Kconfig*"]) + ["//motorola/kernel/modules:moto_kconfigs_group"],
     outs = ["Kconfig.ext"],
     cmd = "KCONFIG_EXT_PREFIX={}/ $(location flatten_kconfig.sh) $(location Kconfig.msm) >$@".format(package_name()),
     tools = ["flatten_kconfig.sh"],
@@ -220,6 +220,8 @@ filegroup(
         "//common:arch/arm64/kvm/hyp/include/nvhe/pkvm.h",
         "//common:arch/arm64/kvm/hyp/include/nvhe/refcount.h",
         "//common:arch/arm64/kvm/hyp/include/nvhe/serial.h",
+        "//common:block/blk.h",
+        "//common:block/blk-crypto-internal.h",
         "//common:drivers/android/binder_alloc.h",
         "//common:drivers/android/binder_internal.h",
         "//common:drivers/android/binder_trace.h",
@@ -262,6 +264,7 @@ filegroup(
         "//common:drivers/thermal/thermal_netlink.h",
         "//common:drivers/thermal/thermal_thresholds.h",
         "//common:drivers/tty/hvc/hvc_console.h",
+        "//common:drivers/ufs/core/ufshcd-crypto.h",
         "//common:drivers/ufs/host/ufshcd-pltfrm.h",
         "//common:drivers/usb/dwc3/core.h",
         "//common:drivers/usb/dwc3/debug.h",
@@ -302,6 +305,7 @@ filegroup(
         "//common:sound/usb/pcm.h",
         "//common:sound/usb/power.h",
         "//common:sound/usb/usbaudio.h",
+        "//common:drivers/pinctrl/qcom/pinctrl-msm.h",
     ],
     visibility = ["//visibility:public"],
 )

@@ -19,6 +19,7 @@
 #include <linux/ipc_logging.h>
 #include "thermal_zone_internal.h"
 #include "qti_bcl_common.h"
+#include <linux/of_platform.h>
 
 #define BCL_DRIVER_NAME       "bcl_pmic5"
 #define MAX_BCL_NAME_LENGTH   40
@@ -174,6 +175,18 @@ static uint8_t batt_conf_values[BATT_CONF_MAX] = {
 	40
 };
 static BLOCKING_NOTIFIER_HEAD(bcl_pmic5_notifier);
+
+static unsigned int boot_seq = 0;
+static void mmi_get_boot_seq(void)
+{
+	struct device_node *n = of_find_node_by_path("/chosen");
+
+	if (n == NULL)
+		return;
+
+	of_property_read_u32(n, "mmi,boot_seq", &boot_seq);
+	of_node_put(n);
+}
 
 void bcl_pmic5_notifier_register(struct notifier_block *n)
 {
@@ -430,7 +443,7 @@ static int bcl_set_ibat(struct thermal_zone_device *tz, int low, int high)
 	case BCL_IBAT_LVL0:
 	case BCL_2S_IBAT_LVL0:
 		addr = BCL_IBAT_HIGH;
-		pr_debug("ibat high threshold:%d mA ADC:0x%02x\n",
+		pr_err("ibat high threshold:%d mA ADC:0x%02x\n",
 				ibat_ua, val);
 		break;
 	case BCL_IBAT_LVL1:
@@ -446,7 +459,7 @@ static int bcl_set_ibat(struct thermal_zone_device *tz, int low, int high)
 			val = convert_ibat_to_ccm_val(ibat_ua,
 				BCL_IBAT_CCM_LANDO_MAX_VAL, BCL_IBAT_CCM_LANDO_OFFSET,
 				BCL_IBAT_CCM_LANDO_LSB);
-		pr_debug("ibat too high threshold:%d mA ADC:0x%02x\n",
+		pr_err("ibat too high threshold:%d mA ADC:0x%02x\n",
 				ibat_ua, val);
 		break;
 	default:
@@ -522,7 +535,7 @@ static int bcl_read_ibat(struct thermal_zone_device *tz, int *adc_value)
 					bat_data->dev->ibat_ext_range_factor, false);
 		bat_data->last_val = *adc_value;
 	}
-	pr_debug("ibat:%d mA ADC:0x%02x\n", bat_data->last_val, val);
+	pr_err("ibat:%d mA ADC:0x%02x\n", bat_data->last_val, val);
 	BCL_IPC(bat_data->dev, "ibat:%d mA ADC:0x%02x\n",
 		 bat_data->last_val, val);
 
@@ -574,7 +587,9 @@ static int bcl_read_vbat_tz(struct thermal_zone_device *tzd, int *adc_value)
 				bat_data->dev->desc->batt_conf_valid);
 		bat_data->last_val = *adc_value;
 	}
-	pr_debug("vbat:%d mv\n", bat_data->last_val);
+
+	pr_err("vbat:%d mv ADC:0x%02x\n",
+			bat_data->last_val, val);
 	BCL_IPC(bat_data->dev, "vbat:%d mv ADC:0x%02x\n",
 			bat_data->last_val, val);
 
@@ -612,6 +627,7 @@ static int bcl_set_adc_value(struct bcl_device *bcl_perph,
 	}
 
 	ret = bcl_write_register(bcl_perph, addr, *val);
+	pr_err("threshold:%d mV ADC:0x%x\n", temp, *val);
 	BCL_IPC(bcl_perph, "threshold:%d mV ADC:0x%x\n", temp, *val);
 	return ret;
 }
@@ -629,7 +645,7 @@ static int bcl_config_vph_cb(struct notifier_block *nb,
 	if (ret < 0)
 		pr_err("Fail to set vph regs, err: %d\n", ret);
 
-	pr_debug("trip_id: %lu, vph:%d mV, ADC: 0x%x\n", val, *temp, reg_data);
+	pr_err("trip_id: %lu, vph:%d mV, ADC: 0x%x\n", val, *temp, reg_data);
 
 	return ret;
 }
@@ -653,7 +669,7 @@ static int bcl_write_vbat_tz(struct thermal_zone_device *tzd,
 	if (bat_data->dev->desc->vbat_zone_enabled)
 		blocking_notifier_call_chain(&bcl_pmic5_notifier, trip_id, (void *)&temp);
 
-	pr_debug("trip_id: %d, vbat:%d mV, ADC: 0x%x\n", trip_id, temp, val);
+	pr_err("trip_id: %d, vbat:%d mV, ADC: 0x%x\n", trip_id, temp, val);
 
 exit:
 	mutex_unlock(&bat_data->state_trans_lock);
@@ -766,6 +782,8 @@ static int bcl_read_lbat(struct thermal_zone_device *tz, int *adc_value)
 		bcl_read_ibat(bcl_perph->param[BCL_2S_IBAT_LVL0].tz_dev, &ibat);
 	if (bcl_perph->param[BCL_VBAT_LVL0].tz_dev)
 		bcl_read_vbat_tz(bcl_perph->param[BCL_VBAT_LVL0].tz_dev, &vbat);
+        pr_debug("LVLbat:%d val:%d\n", bat_data->type,
+                        bat_data->last_val);
 	BCL_IPC(bcl_perph, "LVLbat:%d irq_status:%d val:%d\n", bat_data->type,
 			val, bat_data->last_val);
 
@@ -836,6 +854,8 @@ static irqreturn_t bcl_handle_irq(int irq, void *data)
 	unsigned int irq_status = 0;
 	int ibat = 0, vbat = 0, ret = 0;
 	uint32_t bcl_lvl = 0;
+	static unsigned long bcl_lvl0_cnt = 0, bcl_lvl1_cnt = 0, bcl_lvl2_cnt = 0;
+
 	struct bcl_device *bcl_perph;
 	unsigned long long start_ts = 0, end_ts = 0;
 
@@ -861,10 +881,25 @@ static irqreturn_t bcl_handle_irq(int irq, void *data)
 		thermal_zone_device_update(perph_data->tz_dev,
 				THERMAL_TRIP_VIOLATED);
 		end_ts = sched_clock();
-		pr_debug(
-		"Irq:%d triggered for bcl type:%s. status:%u ibat=%d vbat=%d\n",
+
+		switch (perph_data->type) {
+		case BCL_LVL0:
+			if (irq_status & BCL_IRQ_L0) bcl_lvl0_cnt++;
+			break;
+		case BCL_LVL1:
+			if (irq_status & BCL_IRQ_L1) bcl_lvl1_cnt++;
+			break;
+		case BCL_LVL2:
+			if (irq_status & BCL_IRQ_L2) bcl_lvl2_cnt++;
+			break;
+		default:
+			break;
+		}
+
+		pr_err(
+		"Irq:%d triggered for bcl type:%s. status:%u, LVL0_cnt %lu, LVL1_cnt %lu, LVL2_cnt %lu, boot_seq %u, ibat=%d vbat=%d\n",
 			irq, bcl_int_names[perph_data->type],
-			irq_status, ibat, vbat);
+			irq_status, bcl_lvl0_cnt, bcl_lvl1_cnt, bcl_lvl2_cnt, boot_seq, ibat, vbat);
 		BCL_IPC(bcl_perph,
 		"Irq:%d triggered for bcl type:%s. status:%u ibat=%d vbat=%d\n",
 			irq, bcl_int_names[perph_data->type],
@@ -1352,6 +1387,7 @@ static int bcl_probe(struct platform_device *pdev)
 					__func__, bcl_name);
 	bcl_stats_init(bcl_name, bcl_perph, MAX_BCL_LVL_COUNT);
 
+	mmi_get_boot_seq();
 	return 0;
 }
 

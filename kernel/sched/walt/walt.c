@@ -135,6 +135,22 @@ static struct syscore_ops walt_syscore_ops = {
 	.suspend	= walt_suspend
 };
 
+#if IS_ENABLED(CONFIG_SCHED_MOTO_UNFAIR)
+// Moto huangzq2
+int moto_sched_enabled = 0;
+int set_moto_sched_enabled(int enable) {
+	moto_sched_enabled = enable;
+	return 0;
+}
+EXPORT_SYMBOL(set_moto_sched_enabled);
+
+struct msched_ops *moto_sched_ops = NULL;
+void set_moto_sched_ops(struct msched_ops *ops) {
+	moto_sched_ops = ops;
+}
+EXPORT_SYMBOL_GPL(set_moto_sched_ops);
+#endif
+
 /*
  *@boost:should be 0,1,2.
  *@period:boost time based on ms units.
@@ -5260,6 +5276,10 @@ static void android_rvh_enqueue_task(void *unused, struct rq *rq,
 	if (unlikely(walt_disabled))
 		return;
 
+#if IS_ENABLED(CONFIG_SCHED_MOTO_UNFAIR)
+	wts->on_rq_timestamp = rq_clock(rq);
+#endif
+
 	get_entry_instr(ENQUEUE_TASK);
 	walt_lockdep_assert_rq(rq, p);
 
@@ -5362,6 +5382,10 @@ static void android_rvh_dequeue_task(void *unused, struct rq *rq,
 
 	if (unlikely(walt_disabled))
 		return;
+
+#if IS_ENABLED(CONFIG_SCHED_MOTO_UNFAIR)
+	wts->on_rq_timestamp = 0;
+#endif
 
 	get_entry_instr(DEQUEUE_TASK);
 	walt_lockdep_assert_rq(rq, p);
@@ -5887,10 +5911,18 @@ static void walt_do_sched_yield(void *unused, struct rq *rq)
 	get_entry_instr(DO_SCHED_YIELD);
 	walt_lockdep_assert_rq(rq, NULL);
 
+#if IS_ENABLED(CONFIG_SCHED_MOTO_UNFAIR)
+	// Moto wangwang: don't deactivate mvp tasks when moto_sched enabled.
+	if (unlikely(!moto_sched_enabled) && !list_empty(&wts->mvp_list) && wts->mvp_list.next) {
+		if (!pipeline_in_progress() || !walt_pipeline_low_latency_task(curr))
+			walt_cfs_deactivate_mvp_task(rq, curr, 3); // Moto huangzq2: debugging enhancement.
+	}
+#else
 	if (!list_empty(&wts->mvp_list) && wts->mvp_list.next) {
 		if (!pipeline_in_progress() || !walt_pipeline_low_latency_task(curr))
 			walt_cfs_deactivate_mvp_task(rq, curr);
 	}
+#endif	
 
 	if (per_cpu(rt_task_arrival_time, cpu_of(rq)))
 		per_cpu(rt_task_arrival_time, cpu_of(rq)) = 0;
@@ -6152,6 +6184,20 @@ static void walt_init_tg_pointers(void)
 	rcu_read_unlock();
 }
 
+static void walt_remove_cpufreq_efficiencies_available(void)
+{
+	struct cpufreq_policy *policy;
+	struct walt_sched_cluster *cluster;
+
+	for_each_sched_cluster(cluster) {
+		policy = cpufreq_cpu_get(cluster_first_cpu(cluster));
+		if (policy) {
+			policy->efficiencies_available = false;
+			cpufreq_cpu_put(policy);
+		}
+	}
+}
+
 static void walt_init(struct work_struct *work)
 {
 	static atomic_t already_inited = ATOMIC_INIT(0);
@@ -6179,7 +6225,9 @@ static void walt_init(struct work_struct *work)
 	walt_rt_init();
 	walt_cfs_init();
 	walt_halt_init();
+#if !IS_ENABLED(CONFIG_SCHED_MOTO_UNFAIR)
 	walt_mvp_lock_ordering_init();
+#endif
 
 	wait_for_completion_interruptible(&tick_sched_clock_completion);
 
@@ -6194,6 +6242,8 @@ static void walt_init(struct work_struct *work)
 	}
 
 	walt_update_cluster_topology();
+	midpoint_init();
+	walt_remove_cpufreq_efficiencies_available();
 	walt_config();
 	walt_init_cycle_counter();
 

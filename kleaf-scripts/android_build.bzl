@@ -96,6 +96,22 @@ def define_single_android_build(
     )
 
     hermetic_genrule(
+        name = "{}_vendor_blocklist_generated".format(stem),
+        srcs = native.glob([
+                "modules-lists/modules.vendor_blocklist.msm.{}".format(module_lists_name),
+                "modules-lists/modules.vendor_blocklist.msm.{}.moto".format(module_lists_name),
+        ]),
+        outs = ["modules.vendor_blocklist.msm.{}".format(stem)],
+        cmd = """
+          touch "$@"
+          for file in $(SRCS);do
+            echo "" >> "$@"
+            cat $$file >> "$@"
+          done
+        """
+    )
+
+    hermetic_genrule(
         name = "{}_vendor_dlkm_modules_list_generated".format(stem),
         srcs = [],
         outs = ["modules.list.vendor_dlkm.{}".format(stem)],
@@ -202,7 +218,7 @@ def define_single_android_build(
         modules_list = "modules-lists/modules.list.msm.{}".format(module_lists_name),
         vendor_dlkm_modules_list = ":{}_vendor_dlkm_modules_list_generated".format(stem),
         system_dlkm_modules_blocklist = "modules-lists/modules.systemdlkm_blocklist.msm.{}".format(module_lists_name),
-        vendor_dlkm_modules_blocklist = "modules-lists/modules.vendor_blocklist.msm.{}".format(module_lists_name),
+        vendor_dlkm_modules_blocklist = ":{}_vendor_blocklist_generated".format(stem),
         vendor_ramdisk_binaries = get_vendor_ramdisk_binaries(stem),
         deps = [
             "modules-lists/modules.list.msm.{}".format(module_lists_name),

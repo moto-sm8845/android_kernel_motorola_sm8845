@@ -51,7 +51,8 @@
 #define BC_WLS_FW_UPDATE_STATUS_RESP	0x42
 #define BC_WLS_FW_PUSH_BUF_RESP		0x43
 #define BC_WLS_FW_GET_VERSION		0x44
-#define BC_SHUTDOWN_NOTIFY		0x47
+//update the shutdown to 0x22 per qualcomm suggestion to consist with soccp
+#define BC_SHUTDOWN_NOTIFY		0x22
 #define BC_CHG_CTRL_LIMIT_EN		0x48
 #define BC_HBOOST_VMAX_CLAMP_NOTIFY	0x79
 #define BC_GENERIC_NOTIFY		0x80
@@ -59,14 +60,16 @@
 /* Generic definitions */
 #define CHEMISTRY_MAX_STR_LEN		4
 #define MAX_STR_LEN			128
-#define BC_WAIT_TIME_MS			1000
+#define BC_WAIT_TIME_MS			2000
 #define BC_FW_VER_WAIT_TIME_MS		1500
-#define WLS_FW_PREPARE_TIME_MS		1000
-#define WLS_FW_WAIT_TIME_MS		500
+#define WLS_FW_PREPARE_TIME_MS		2000
+#define WLS_FW_WAIT_TIME_MS		10000
 #define WLS_FW_UPDATE_TIME_MS		1000
 #define WLS_FW_BUF_SIZE			128
 #define CPS_WLS_FW_BUF_SIZE		256
 #define DEFAULT_RESTRICT_FCC_UA		1000000
+
+static bool wls_fw_updating = false;
 
 enum usb_connector_type {
 	USB_CONNECTOR_TYPE_TYPEC,
@@ -160,6 +163,11 @@ enum wireless_property_id {
 	WLS_ADAP_TYPE,
 	WLS_CONN_TEMP,
 	WLS_PROP_MAX,
+};
+
+enum wireless_vendor {
+	WLS_IDT,
+	WLS_CPS,
 };
 
 enum {
@@ -295,6 +303,33 @@ struct psy_state {
 	u32			opcode_set;
 };
 
+enum bc_notify_panel_type {
+	BC_NOTIFY_PANEL_MAIN,
+	BC_NOTIFY_PANEL_FOLD,
+	BC_NOTIFY_PANEL_MAX,
+};
+
+struct bc_notify_panel_cfg {
+	char const *panel_name;
+	enum panel_event_notifier_tag tag;
+	enum panel_event_notifier_client client;
+	enum bc_notify_panel_type type;
+};
+
+static const struct bc_notify_panel_cfg notify_panel_cfg[] = {
+        { .panel_name = "qcom,display-panels",
+	  .tag = PANEL_EVENT_NOTIFICATION_PRIMARY,
+          .client = PANEL_EVENT_NOTIFIER_CLIENT_BATTERY_CHARGER,
+	  .type = BC_NOTIFY_PANEL_MAIN
+        },
+        { .panel_name = "qcom,display-panels-fold",
+	  .tag = PANEL_EVENT_NOTIFICATION_SECONDARY,
+          .client = PANEL_EVENT_NOTIFIER_CLIENT_BC_FOLD,
+	  .type = BC_NOTIFY_PANEL_FOLD
+        },
+        {},
+};
+
 struct battery_charger_config {
 	u32			opcode;
 	const struct power_supply_desc	*batt_psy_desc;
@@ -312,9 +347,12 @@ struct battery_chg_dev {
 	struct completion		fw_update_ack;
 	struct psy_state		psy_list[PSY_TYPE_MAX];
 	struct dentry			*debugfs_dir;
-	void				*notifier_cookie;
+	void				*notifier_cookie[BC_NOTIFY_PANEL_MAX];
+	bool				notify_vote[BC_NOTIFY_PANEL_MAX];
+	struct delayed_work		panel_register_work;
+	int				panel_register_retry_cnt;
 	/* extcon for VBUS/ID notification for USB for micro USB */
-	struct extcon_dev		*extcon;
+        struct extcon_dev               *extcon;
 	u32				*thermal_levels;
 	const char			*wls_fw_name;
 	int				curr_thermal_level;
@@ -332,6 +370,7 @@ struct battery_chg_dev {
 	bool				wls_not_supported;
 	bool				wls_fw_update_reqd;
 	u32				wls_fw_version;
+	u32				wls_fw_vendor;
 	u16				wls_fw_crc;
 	u32				wls_fw_update_time_ms;
 	struct notifier_block		reboot_notifier;
@@ -452,7 +491,7 @@ static int battery_chg_fw_write(struct battery_chg_dev *bcdev, void *data,
 
 	down_read(&bcdev->state_sem);
 	if (atomic_read(&bcdev->state) == PMIC_GLINK_STATE_DOWN) {
-		pr_debug("glink state is down\n");
+		pr_err("glink state is down\n");
 		up_read(&bcdev->state_sem);
 		return -ENOTCONN;
 	}
@@ -464,7 +503,7 @@ static int battery_chg_fw_write(struct battery_chg_dev *bcdev, void *data,
 		rc = wait_for_completion_timeout(&bcdev->fw_buf_ack,
 					msecs_to_jiffies(WLS_FW_WAIT_TIME_MS));
 		if (!rc) {
-			pr_err("Error, timed out sending message\n");
+			pr_err("Error, timed out sending message, tims_ms %d\n", WLS_FW_WAIT_TIME_MS);
 			return -ETIMEDOUT;
 		}
 
@@ -533,6 +572,11 @@ static int write_property_id(struct battery_chg_dev *bcdev,
 {
 	struct battery_charger_req_msg req_msg = { { 0 } };
 
+	if (wls_fw_updating) {
+		pr_debug("wireless doing fw update, refuse to  write_property_id");
+		return -ETIMEDOUT;
+	}
+
 	req_msg.property_id = prop_id;
 	req_msg.battery_id = 0;
 	req_msg.value = val;
@@ -551,6 +595,11 @@ static int read_property_id(struct battery_chg_dev *bcdev,
 			struct psy_state *pst, u32 prop_id)
 {
 	struct battery_charger_req_msg req_msg = { { 0 } };
+
+	if (wls_fw_updating && prop_id != USB_ADAP_TYPE) {
+		pr_debug("wireless doing fw update, refuse to  read_property_id");
+		return -ETIMEDOUT;
+	}
 
 	req_msg.property_id = prop_id;
 	req_msg.battery_id = 0;
@@ -1190,8 +1239,18 @@ static int wls_psy_get_prop(struct power_supply *psy,
 		return prop_id;
 
 	rc = read_property_id(bcdev, pst, prop_id);
+#ifdef QCOM_BASE
 	if (rc < 0)
 		return rc;
+#else
+	if (rc == -ETIMEDOUT || rc == -ECONNRESET || rc == -ENODATA) {
+		pr_err("wls read prop:%d timeout, use old prop value, rc = %d\n", prop_id, rc);
+		rc = 0;
+	} else if (rc < 0) {
+		pr_err("read prop:%d error, rc = %d", prop_id, rc);
+		return rc;
+	}
+#endif
 
 	pval->intval = pst->prop[prop_id];
 
@@ -1335,8 +1394,18 @@ static int usb_psy_get_prop(struct power_supply *psy,
 		return prop_id;
 
 	rc = read_property_id(bcdev, pst, prop_id);
+#ifdef QCOM_BASE
 	if (rc < 0)
 		return rc;
+#else
+	if (rc == -ETIMEDOUT || rc == -ECONNRESET || rc == -ENODATA) {
+		pr_err("usb read prop:%d timeout, use old prop value, rc = %d\n", prop_id, rc);
+		rc = 0;
+	} else if (rc < 0) {
+		pr_err("read prop:%d error, rc = %d", prop_id, rc);
+		return rc;
+	}
+#endif
 
 	pval->intval = pst->prop[prop_id];
 	if (prop == POWER_SUPPLY_PROP_TEMP)
@@ -1614,6 +1683,22 @@ static int battery_psy_set_charge_current(struct battery_chg_dev *bcdev,
 	return rc;
 }
 
+static int battery_psy_set_cycle_count(struct battery_chg_dev *bcdev,
+					int CycleCount)
+{
+	int rc;
+
+	rc = write_property_id(bcdev, &bcdev->psy_list[PSY_TYPE_BATTERY],
+				BATT_CYCLE_COUNT, CycleCount);
+	if (rc < 0) {
+		pr_err("Failed to set cycle count %d, rc=%d\n", CycleCount, rc);
+	} else {
+		pr_err("Set CycleCount to %d\n", CycleCount);
+	}
+
+	return rc;
+}
+
 static int battery_psy_get_prop(struct power_supply *psy,
 		enum power_supply_property prop,
 		union power_supply_propval *pval)
@@ -1646,8 +1731,18 @@ static int battery_psy_get_prop(struct power_supply *psy,
 		return prop_id;
 
 	rc = read_property_id(bcdev, pst, prop_id);
+#ifdef QCOM_BASE
 	if (rc < 0)
 		return rc;
+#else
+	if (rc == -ETIMEDOUT || rc == -ECONNRESET || rc == -ENODATA) {
+		pr_err("batt read prop:%d timeout or connection reset, use old prop value, rc = %d\n", prop_id, rc);
+		rc = 0;
+	} else if (rc < 0) {
+		pr_err("read prop:%d error, rc = %d", prop_id, rc);
+		return rc;
+	}
+#endif
 
 	switch (prop) {
 	case POWER_SUPPLY_PROP_MODEL_NAME:
@@ -1661,6 +1756,12 @@ static int battery_psy_get_prop(struct power_supply *psy,
 		break;
 	case POWER_SUPPLY_PROP_TEMP:
 		pval->intval = DIV_ROUND_CLOSEST((int)pst->prop[prop_id], 10);
+		break;
+	case POWER_SUPPLY_PROP_CHARGE_CONTROL_LIMIT:
+		pval->intval = bcdev->curr_thermal_level;
+		break;
+	case POWER_SUPPLY_PROP_CHARGE_CONTROL_LIMIT_MAX:
+		pval->intval = bcdev->num_thermal_levels;
 		break;
 	default:
 		pval->intval = pst->prop[prop_id];
@@ -1677,12 +1778,16 @@ static int battery_psy_set_prop(struct power_supply *psy,
 	struct battery_chg_dev *bcdev = power_supply_get_drvdata(psy);
 
 	switch (prop) {
+	case POWER_SUPPLY_PROP_CHARGE_CONTROL_LIMIT:
+		return battery_psy_set_charge_current(bcdev, pval->intval);
 	case POWER_SUPPLY_PROP_CHARGE_CONTROL_START_THRESHOLD:
 		return battery_psy_set_charge_start_threshold(bcdev,
 								pval->intval);
 	case POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD:
 		return battery_psy_set_charge_end_threshold(bcdev,
 								pval->intval);
+	case POWER_SUPPLY_PROP_CYCLE_COUNT:
+		return battery_psy_set_cycle_count(bcdev, pval->intval);
 	default:
 		return -EINVAL;
 	}
@@ -1694,8 +1799,10 @@ static int battery_psy_prop_is_writeable(struct power_supply *psy,
 		enum power_supply_property prop)
 {
 	switch (prop) {
+	case POWER_SUPPLY_PROP_CHARGE_CONTROL_LIMIT:
 	case POWER_SUPPLY_PROP_CHARGE_CONTROL_START_THRESHOLD:
 	case POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD:
+	case POWER_SUPPLY_PROP_CYCLE_COUNT:
 		return 1;
 	default:
 		break;
@@ -1932,7 +2039,7 @@ static int wireless_fw_send_firmware(struct battery_chg_dev *bcdev,
 		msg.fw_chunk_id = i + 1;
 		memcpy(msg.buf, ptr, buf_size);
 
-		pr_debug("sending FW chunk %u\n", i + 1);
+		pr_info("sending FW chunk %u\n", i + 1);
 		rc = battery_chg_fw_write(bcdev, &msg, sizeof(msg));
 		if (rc < 0)
 			return rc;
@@ -1943,7 +2050,7 @@ static int wireless_fw_send_firmware(struct battery_chg_dev *bcdev,
 		memset(msg.buf, 0, buf_size);
 		memcpy(msg.buf, ptr, partial_chunk_size);
 
-		pr_debug("sending partial FW chunk %u\n", i + 1);
+		pr_info("sending partial FW chunk %u\n", i + 1);
 		rc = battery_chg_fw_write(bcdev, &msg, sizeof(msg));
 		if (rc < 0)
 			return rc;
@@ -1984,7 +2091,13 @@ static u32 wireless_fw_version_get(struct battery_chg_dev *bcdev, const u8 *data
 	if (force)
 		return UINT_MAX;
 
-	if (strstr(bcdev->wls_fw_name, "idt9412")) {
+	if (bcdev->wls_fw_vendor == WLS_CPS)  {
+		maj_ver = be16_to_cpu(*(__le16 *)(data + CPS_FW_MAJOR_VER_OFFSET));
+		maj_ver = maj_ver >> 8;
+		min_ver = be16_to_cpu(*(__le16 *)(data + CPS_FW_MINOR_VER_OFFSET));
+		min_ver = min_ver >> 8;
+		version = (maj_ver << 16 | min_ver);
+	} else if (strstr(bcdev->wls_fw_name, "idt9412")) {
 		maj_ver = le16_to_cpu(*(__le16 *)(data + IDT_FW_MAJOR_VER_OFFSET));
 		min_ver = le16_to_cpu(*(__le16 *)(data + IDT_FW_MINOR_VER_OFFSET));
 		version = (maj_ver << 16 | min_ver);
@@ -1992,8 +2105,7 @@ static u32 wireless_fw_version_get(struct battery_chg_dev *bcdev, const u8 *data
 		maj_ver = le16_to_cpu(*(__le16 *)(data + IDT9415_FW_MAJOR_VER_OFFSET));
 		min_ver = le16_to_cpu(*(__le16 *)(data + IDT9415_FW_MINOR_VER_OFFSET));
 		version = (maj_ver << 16 | min_ver);
-	} else if (strstr(bcdev->wls_fw_name, "cps"))
-		version = be16_to_cpu(*(__be16 *)(data + CPS_FW_MAJOR_VER_OFFSET));
+	}
 
 	return version;
 }
@@ -2034,14 +2146,31 @@ static int wireless_fw_update(struct battery_chg_dev *bcdev, bool force)
 		if (rc < 0)
 			goto out;
 
-		if ((pst->prop[BATT_CAPACITY] / 100) < 50) {
-			pr_err("Battery SOC should be at least 50%% or connect charger\n");
+		if ((pst->prop[BATT_CAPACITY] / 100) < 20) {
+			pr_err("Battery SOC should be at least 20%% or connect charger\n");
 			rc = -EINVAL;
 			goto out;
 		}
 	}
 
+	/*
+	 * Check for Wireless presence. If Wireless charger is disconnected
+	 * before allowing FW update.
+	 */
+	pst = &bcdev->psy_list[PSY_TYPE_WLS];
+	rc = read_property_id(bcdev, pst, WLS_ONLINE);
+
+	if (rc < 0)
+		goto out;
+
+	if (pst->prop[WLS_ONLINE]) {
+		pr_err("Do not allow FW update when wireless charger is connected\n");
+		rc = -EINVAL;
+		goto out;
+	}
+
 	rc = firmware_request_nowarn(&fw, bcdev->wls_fw_name, bcdev->dev);
+
 	if (rc) {
 		pr_err("Couldn't get firmware rc=%d\n", rc);
 		goto out;
@@ -2059,9 +2188,10 @@ static int wireless_fw_update(struct battery_chg_dev *bcdev, bool force)
 		goto release_fw;
 	}
 
+	wls_fw_updating = true;
 	version = wireless_fw_version_get(bcdev, fw->data, force);
 
-	pr_debug("FW size: %zu version: %#x\n", fw->size, version);
+	pr_err("FW size: %zu version: %#x\n", fw->size, version);
 
 	rc = wireless_fw_check_for_update(bcdev, version, fw->size);
 	if (rc < 0) {
@@ -2104,6 +2234,7 @@ release_fw:
 	release_firmware(fw);
 out:
 	pm_relax(bcdev->dev);
+	wls_fw_updating = false;
 
 	return rc;
 }
@@ -2239,6 +2370,9 @@ static ssize_t wireless_fw_force_update_store(const struct class *c,
 	if (kstrtobool(buf, &val) || !val)
 		return -EINVAL;
 
+	if (wls_fw_updating)
+		return -EBUSY;
+
 	rc = wireless_fw_update(bcdev, true);
 	if (rc < 0)
 		return rc;
@@ -2254,12 +2388,21 @@ static ssize_t wireless_fw_update_store(const struct class *c,
 	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
 						battery_class);
 	bool val;
-	int rc;
+	int rc = 0, retry = 3;
 
 	if (kstrtobool(buf, &val) || !val)
 		return -EINVAL;
 
-	rc = wireless_fw_update(bcdev, false);
+	if (wls_fw_updating)
+		return -EBUSY;
+
+	do{
+		rc = wireless_fw_update(bcdev, false);
+		if (rc != -ETIMEDOUT && rc != -ECONNRESET)
+			break;
+		retry--;
+	} while(retry);
+
 	if (rc < 0)
 		return rc;
 
@@ -2709,6 +2852,9 @@ static int battery_chg_parse_dt(struct battery_chg_dev *bcdev)
 
 	bcdev->ship_mode_immediate = of_property_read_bool(node, "qcom,ship-mode-immediate");
 
+	if (bcdev->wls_fw_name && strstr(bcdev->wls_fw_name, "cps"))
+		bcdev->wls_fw_vendor = WLS_CPS;
+
 	rc = read_property_id(bcdev, pst, BATT_CHG_CTRL_LIM_MAX);
 	if (rc < 0) {
 		pr_err("Failed to read prop BATT_CHG_CTRL_LIM_MAX, rc=%d\n",
@@ -2817,6 +2963,10 @@ static void panel_event_notifier_callback(enum panel_event_notifier_tag tag,
 			struct panel_event_notification *notification, void *data)
 {
 	struct battery_chg_dev *bcdev = data;
+	int i;
+	bool notify_vote_prev = false;
+	bool notify_vote_cur = false;
+	const struct bc_notify_panel_cfg *cfg = NULL;
 
 	if (!notification) {
 		pr_debug("Invalid panel notification\n");
@@ -2824,20 +2974,53 @@ static void panel_event_notifier_callback(enum panel_event_notifier_tag tag,
 	}
 
 	pr_debug("panel event received, type: %d\n", notification->notif_type);
-	switch (notification->notif_type) {
-	case DRM_PANEL_EVENT_BLANK:
-		battery_chg_notify_disable(bcdev);
-		break;
-	case DRM_PANEL_EVENT_UNBLANK:
-		battery_chg_notify_enable(bcdev);
-		break;
-	default:
-		pr_debug("Ignore panel event: %d\n", notification->notif_type);
-		break;
+
+	for (i = 0; i < BC_NOTIFY_PANEL_MAX && i < ARRAY_SIZE(notify_panel_cfg); i++) {
+		cfg = &notify_panel_cfg[i];
+		if (cfg->tag == tag && bcdev->notifier_cookie[cfg->type])
+			break;
+		else
+			cfg = NULL;
+	}
+	if (!cfg) {
+		pr_err("No matched panel cfg\n");
+		return;
+	}
+
+	for (i = 0; i < BC_NOTIFY_PANEL_MAX; i++) {
+		if (bcdev->notifier_cookie[i] && bcdev->notify_vote[i]) {
+			notify_vote_prev = true;
+		}
+
+		if (i == cfg->type) {
+			switch (notification->notif_type) {
+			case DRM_PANEL_EVENT_BLANK:
+				bcdev->notify_vote[cfg->type] = false;
+				break;
+			case DRM_PANEL_EVENT_UNBLANK:
+				bcdev->notify_vote[cfg->type] = true;
+				break;
+			default:
+				pr_debug("Ignore panel event: %d\n", notification->notif_type);
+				break;
+			}
+		}
+
+		if (bcdev->notifier_cookie[i] && bcdev->notify_vote[i]) {
+			notify_vote_cur = true;
+		}
+	}
+
+	if (notify_vote_prev != notify_vote_cur) {
+		if (notify_vote_cur)
+			battery_chg_notify_enable(bcdev);
+		else
+			battery_chg_notify_disable(bcdev);
 	}
 }
 
-static int battery_chg_register_panel_notifier(struct battery_chg_dev *bcdev)
+static int battery_chg_register_panel_notifier(struct battery_chg_dev *bcdev,
+		const struct bc_notify_panel_cfg *cfg)
 {
 	struct device_node *np = bcdev->dev->of_node;
 	struct device_node *pnode;
@@ -2845,12 +3028,12 @@ static int battery_chg_register_panel_notifier(struct battery_chg_dev *bcdev)
 	void *cookie = NULL;
 	int i, count, rc;
 
-	count = of_count_phandle_with_args(np, "qcom,display-panels", NULL);
+	count = of_count_phandle_with_args(np, cfg->panel_name, NULL);
 	if (count <= 0)
 		return 0;
 
 	for (i = 0; i < count; i++) {
-		pnode = of_parse_phandle(np, "qcom,display-panels", i);
+		pnode = of_parse_phandle(np, cfg->panel_name, i);
 		if (!pnode)
 			return -ENODEV;
 
@@ -2865,24 +3048,26 @@ static int battery_chg_register_panel_notifier(struct battery_chg_dev *bcdev)
 	if (!active_panel) {
 		rc = PTR_ERR(panel);
 		if (rc != -EPROBE_DEFER)
-			dev_err(bcdev->dev, "Failed to find active panel, rc=%d\n", rc);
+			dev_err(bcdev->dev, "Failed to find active panel: %s, rc=%d\n",
+				cfg->panel_name, rc);
 		return rc;
 	}
 
 	cookie = panel_event_notifier_register(
-			PANEL_EVENT_NOTIFICATION_PRIMARY,
-			PANEL_EVENT_NOTIFIER_CLIENT_BATTERY_CHARGER,
+			cfg->tag,
+			cfg->client,
 			active_panel,
 			panel_event_notifier_callback,
 			(void *)bcdev);
 	if (IS_ERR(cookie)) {
 		rc = PTR_ERR(cookie);
-		dev_err(bcdev->dev, "Failed to register panel event notifier, rc=%d\n", rc);
+		dev_err(bcdev->dev, "Failed to register %s panel event notifier, rc=%d\n",
+			cfg->panel_name, rc);
 		return rc;
 	}
 
-	pr_debug("register panel notifier successful\n");
-	bcdev->notifier_cookie = cookie;
+	pr_debug("register %s panel notifier successful\n", cfg->panel_name);
+	bcdev->notifier_cookie[cfg->type] = cookie;
 	return 0;
 }
 
@@ -3009,6 +3194,32 @@ static int register_extcon_conn_type(struct battery_chg_dev *bcdev)
 	return rc;
 }
 
+#define BC_PANEL_REGISTER_DELAY_MS 500
+#define BC_PANEL_REGISTER_RETRY_CNT 20
+static void battery_chg_panel_register_work(struct work_struct *work)
+{
+	struct battery_chg_dev *bcdev = container_of(work,
+					struct battery_chg_dev,
+					panel_register_work.work);
+	int rc;
+	int i;
+
+	for (i = 0; i < BC_NOTIFY_PANEL_MAX && i < ARRAY_SIZE(notify_panel_cfg); i++) {
+		if (bcdev->notifier_cookie[i])
+			continue;
+		rc = battery_chg_register_panel_notifier(bcdev, &notify_panel_cfg[i]);
+		if (rc == -EPROBE_DEFER &&
+		    bcdev->panel_register_retry_cnt < BC_PANEL_REGISTER_RETRY_CNT) {
+			schedule_delayed_work(&bcdev->panel_register_work,
+					msecs_to_jiffies(BC_PANEL_REGISTER_DELAY_MS));
+			bcdev->panel_register_retry_cnt++;
+		} else if (rc < 0) {
+			dev_err(bcdev->dev, "Error in registering panel %s, rc=%d\n",
+				notify_panel_cfg[i].panel_name, rc);
+		}
+	}
+}
+
 static int battery_chg_probe(struct platform_device *pdev)
 {
 	struct battery_chg_dev *bcdev;
@@ -3088,11 +3299,8 @@ static int battery_chg_probe(struct platform_device *pdev)
 	INIT_WORK(&bcdev->subsys_up_work, battery_chg_subsys_up_work);
 	INIT_WORK(&bcdev->usb_type_work, battery_chg_update_usb_type_work);
 	INIT_WORK(&bcdev->battery_check_work, battery_chg_check_status_work);
+	INIT_DELAYED_WORK(&bcdev->panel_register_work, battery_chg_panel_register_work);
 	bcdev->dev = dev;
-
-	rc = battery_chg_register_panel_notifier(bcdev);
-	if (rc < 0)
-		return rc;
 
 	client_data.id = MSG_OWNER_BC;
 	client_data.name = "battery_charger";
@@ -3106,7 +3314,7 @@ static int battery_chg_probe(struct platform_device *pdev)
 		if (rc != -EPROBE_DEFER)
 			dev_err(dev, "Error in registering with pmic_glink %d\n",
 				rc);
-		goto reg_error;
+		return rc;
 	}
 
 	down_write(&bcdev->state_sem);
@@ -3205,6 +3413,7 @@ static int battery_chg_probe(struct platform_device *pdev)
 	}
 
 	schedule_work(&bcdev->usb_type_work);
+	schedule_delayed_work(&bcdev->panel_register_work, msecs_to_jiffies(0));
 
 	rc = get_charge_control_en(bcdev);
 	if (rc < 0)
@@ -3223,23 +3432,26 @@ error:
 	complete(&bcdev->ack);
 	unregister_reboot_notifier(&bcdev->reboot_notifier);
 	pmic_glink_unregister_client(bcdev->client);
-reg_error:
-	if (bcdev->notifier_cookie)
-		panel_event_notifier_unregister(bcdev->notifier_cookie);
 	return rc;
 }
 
 static void battery_chg_remove(struct platform_device *pdev)
 {
 	struct battery_chg_dev *bcdev = platform_get_drvdata(pdev);
+	int i;
 
 	down_write(&bcdev->state_sem);
 	atomic_set(&bcdev->state, PMIC_GLINK_STATE_DOWN);
 	bcdev->initialized = false;
 	up_write(&bcdev->state_sem);
 
-	if (bcdev->notifier_cookie)
-		panel_event_notifier_unregister(bcdev->notifier_cookie);
+	cancel_delayed_work(&bcdev->panel_register_work);
+	for (i = 0; i < BC_NOTIFY_PANEL_MAX; i++) {
+		if (!bcdev->notifier_cookie[i])
+			continue;
+		panel_event_notifier_unregister(bcdev->notifier_cookie[i]);
+	}
+	bcdev->panel_register_retry_cnt = 0;
 
 	device_init_wakeup(bcdev->dev, false);
 	debugfs_remove_recursive(bcdev->debugfs_dir);

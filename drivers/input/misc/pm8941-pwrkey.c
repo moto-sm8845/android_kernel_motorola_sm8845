@@ -178,7 +178,20 @@ static irqreturn_t pm8941_pwrkey_irq(int irq, void *_data)
 	struct pm8941_pwrkey *pwrkey = _data;
 	unsigned int sts;
 	int err;
+	struct timespec64 timestamp;
+	struct tm tm;
+	char buff[255];
 
+	/* get the time stamp in readable format to print*/
+	ktime_get_real_ts64(&timestamp);
+	time64_to_tm(timestamp.tv_sec, 0, &tm);
+	snprintf(buff, sizeof(buff),
+		"%u-%02d-%02d %02d:%02d:%02d.%06ld UTC",
+		(int) tm.tm_year + 1900, tm.tm_mon + 1,
+		tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec,
+		timestamp.tv_nsec);
+
+	pr_info("Enter %s at: %s\n", __func__, buff);
 	if (pwrkey->sw_debounce_time_us) {
 		if (ktime_before(ktime_get(), pwrkey->sw_debounce_end_time)) {
 			dev_dbg(pwrkey->dev,
@@ -193,6 +206,8 @@ static irqreturn_t pm8941_pwrkey_irq(int irq, void *_data)
 		return IRQ_HANDLED;
 
 	sts &= pwrkey->data->status_bit;
+	pr_info("pwrkey->code=%d, pwrkey->last_status=0x%02X, sts=0x%02X\n", pwrkey->code,
+		pwrkey->last_status, sts);
 
 	if (pwrkey->sw_debounce_time_us && !sts)
 		pwrkey->sw_debounce_end_time = ktime_add_us(ktime_get(),
@@ -423,6 +438,7 @@ static int pm8941_pwrkey_probe(struct platform_device *pdev)
 	const __be32 *addr;
 	u32 req_delay;
 	int error;
+	unsigned int init_sts;
 
 	if (of_property_read_u32(pdev->dev.of_node, "debounce", &req_delay))
 		req_delay = 15625;
@@ -529,6 +545,14 @@ static int pm8941_pwrkey_probe(struct platform_device *pdev)
 	if (error)
 		return error;
 
+	/* Read the initial key status */
+	error = regmap_read(pwrkey->regmap, pwrkey->baseaddr + PON_RT_STS, &init_sts);
+	if (error) {
+		dev_warn(&pdev->dev, "failed to read initial key state: %d\n", error);
+		init_sts = 0;
+	}
+	pwrkey->last_status = init_sts & pwrkey->data->status_bit;
+
 	error = devm_request_threaded_irq(&pdev->dev, pwrkey->irq,
 					  NULL, pm8941_pwrkey_irq,
 					  IRQF_ONESHOT,
@@ -543,6 +567,13 @@ static int pm8941_pwrkey_probe(struct platform_device *pdev)
 		dev_err(&pdev->dev, "failed to register input device: %d\n",
 			error);
 		return error;
+	}
+
+	/* If the initial state is a press, then report a press event once */
+	if (pwrkey->last_status) {
+		input_report_key(pwrkey->input, pwrkey->code, 1);
+		input_sync(pwrkey->input);
+		dev_info(&pdev->dev, "Initial key press reported\n");
 	}
 
 	if (pwrkey->data->supports_ps_hold_poff_config) {

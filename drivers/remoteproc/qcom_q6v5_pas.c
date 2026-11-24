@@ -1500,7 +1500,7 @@ static int adsp_attach(struct rproc *rproc)
 			if (ret) {
 				dev_err(adsp->dev, "request_firmware failed during attach: %d\n",
 					ret);
-				if (ret == -ENOENT)
+				if ((ret == -ENOENT) || (ret == -ETIMEDOUT))
 					ret = 0;
 
 				return ret;
@@ -3215,7 +3215,11 @@ static const struct adsp_data alor_mpss_resource = {
 	.sysmon_name = "modem",
 	.ssctl_id = 0x12,
 	.region_assign_idx = 3,
+#if defined(CONFIG_VANTAGE_DTB) || defined(CONFIG_AVR_DTB)
+	.region_assign_count = 1,
+#else
 	.region_assign_count = 2,
+#endif
 	.region_assign_vmid = QCOM_SCM_VMID_MSS_MSA,
 	.dma_phys_below_32b = true,
 	.both_dumps = true,

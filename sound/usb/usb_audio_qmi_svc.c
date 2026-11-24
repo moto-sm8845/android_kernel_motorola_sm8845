@@ -37,6 +37,7 @@
 #include "sound/usb/power.h"
 #include "usb_audio_qmi_v01.h"
 #include <linux/usb/dwc3-msm.h>
+#include "quirks.h"
 
 #define BUS_INTERVAL_FULL_SPEED 1000 /* in us */
 #define BUS_INTERVAL_HIGHSPEED_AND_ABOVE 125 /* in us */
@@ -1029,6 +1030,7 @@ static void uaudio_connect(struct snd_usb_audio *chip)
 		return;
 	}
 
+	xhci_init_snd_quirk(chip);
 	intf = chip->intf[chip->num_interfaces - 1];
 	sb = xhci_sideband_register(intf, XHCI_SIDEBAND_VENDOR,
 						 uaudio_sb_notifier);
@@ -1097,6 +1099,7 @@ static void uaudio_disconnect(struct snd_usb_audio *chip)
 		return;
 	}
 
+	xhci_deinit_snd_quirk(chip);
 	card_num = chip->card->number;
 	if (card_num >= SNDRV_CARDS) {
 		uaudio_err("invalid card number\n");
@@ -1538,12 +1541,14 @@ static void handle_uaudio_stream_req(struct qmi_handle *handle,
 	subs = find_substream(pcm_card_num, pcm_dev_num, direction);
 	if (!subs) {
 		uaudio_err("invalid substream\n");
+		ret = -EINVAL;
 		goto response;
 	}
 
 	chip = uadev[pcm_card_num].chip;
 	if (!chip) {
 		uaudio_err("invalid chip\n");
+		ret = -EINVAL;
 		goto response;
 	}
 

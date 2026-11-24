@@ -4,6 +4,192 @@
 #
 menu "Qualcomm SoC drivers"
 
+config MMI_DEVICE_DTBS
+    depends on ARCH_QCOM
+    default n
+    bool "Motorola Mobility Device DTBs"
+    help
+        Only include Motorola device specific DTBs to limit the number that
+        get built during kernel compilation.
+
+config VANTG_DTB
+    depends on MMI_DEVICE_DTBS
+    default n
+    bool "Motorola Mobility Leap Device DTB"
+    help
+        Only include Motorola Leap device specific device tree.
+
+config VANTAGE_DTB
+    depends on MMI_DEVICE_DTBS
+    default n
+    bool "Motorola Mobility Vantage Device DTB"
+    help
+        Only include Motorola Vantage device specific device tree.
+
+config BLANC_DTB
+    depends on MMI_DEVICE_DTBS
+    default n
+    bool "Motorola Mobility Leap Device DTB"
+    help
+        Only include Motorola Leap device specific device tree.
+
+config MAKALU_DTB
+    depends on MMI_DEVICE_DTBS
+    default n
+    bool "Motorola Mobility Parker Device DTB"
+    help
+        Only include Motorola Parker device specific device tree.
+
+config AVR_DTB
+    depends on MMI_DEVICE_DTBS
+    default n
+    bool "Motorola Mobility Aviator Device DTB"
+    help
+        Only include Motorola Aviator device specific device tree.
+
+config ELETRE_DTB
+    depends on MMI_DEVICE_DTBS
+    default n
+    bool "Motorola Mobility Eletre Device DTB"
+    help
+        Only include Motorola Eletre device specific device tree.
+
+config CCI_DEBUG_INTF
+	default n
+	bool "enable cci debug"
+	help
+	  This is enabling cci debug tool.
+
+config MOT_DRV_AF_NOISE_ELIMINATION
+	default n
+	bool "enable af noise elimination"
+	help
+	  This is enabling af noise elimination.
+
+config CAM_SENSOR_CTLE_FOR_BLANC
+	default n
+	bool "enable camera sensor ctle for blanc"
+	help
+	  This is enabling camera sensor ctle for blanc feature.
+
+config MOT_DRV_STREAMOFF_CHECK
+	default n
+	bool "enable stream off process check"
+	help
+	  This is enabling stream off process check for blanc.
+
+config MOT_DRV_OIS_EARLY_UPGRADE_FW
+	default n
+	bool "enable OIS upgrade FW early"
+	help
+	  This is enabling OIS upgrade fw early.
+
+config MOT_DRV_OIS_AF_USE_SAME_IC
+	default n
+	bool "enable OIS and AF use same IC"
+	help
+	  This is enabling OIS and AF use same IC.
+
+config MOT_DRV_OIS_DRIVER
+	default n
+	bool "enable OIS driver"
+	help
+	  This is enabling OIS driver.
+
+config MOT_DRV_OIS_DW9784_DRIVER
+        default n
+        bool "enable OIS dw9784 driver"
+        help
+          This is enabling OIS dw9784 driver.
+
+config MOT_DRV_OIS_SEM1218S_DRIVER
+        default n
+        bool "enable OIS SEM1218S driver"
+        help
+          This is enabling OIS SEM1218S driver.
+
+config MOT_DRV_OIS_AFTER_SALES_SERVICE
+	default n
+	bool "enable OIS_AFTER_SALES_SERVICE"
+	help
+	  This is enabling OIS_AFTER_SALES_SERVICE.
+
+config MOT_DRV_OIS_MODIFY_VDDIO
+        default n
+        bool "enable OIS modify vddio"
+        help
+          This is enabling OIS modify vddio.
+
+config MOT_DRV_SHAKE_LENS_PROTECTION
+        default n
+        bool "enable LENS_PROTECTION for shake"
+        help
+          This is enabling LENS_PROTECTION for shake.
+
+config MOT_SENSOR_PRE_POWERUP
+	default n
+	bool "enable camera sensor pre powerup"
+	help
+	  This is enabling camera sensor pre powerup feature.
+
+config MOT_DRV_OIS_AF_DRIFT
+	default n
+	bool "enable AF Drift"
+	help
+	  This is enabling AF DRIFT for calidata in ois flash.
+
+config MOT_DRV_AON_CUSTOM_POWER_SUPPORT
+	default n
+	bool "enable aon custom power support"
+	help
+	  This is enabling aon custom power for aon by using gpio.
+
+config MOT_DRV_OIS_DEINIT
+        default n
+        bool "enable OIS deinit"
+        help
+          This is enabling OIS deinit gyro aux when camera close.
+
+config MOT_STABILITY_FIXES
+	default n
+	bool "enable stability fixes"
+	help
+	  This is enabling Motorola stability fixes of issues.
+	  Workarounds of errors reported by Tscancode.
+	  Potential null pointer dereferences.
+	  Array out-of-bounds access.
+	  Other issues reported by static analysis.
+
+config CAM_SENSOR_PROBE_DEBUG
+	default n
+	bool "enable camera sensor probe debug"
+	help
+	  This is enabling camera sensor probe debug feature.
+
+config MOT_DRV_PROBE_SUB_DEVICE
+	default n
+	bool "enable PROBE SUB DEVICE"
+	help
+	  This is enabling PROBE SUB DEVICE.
+
+config CAM_SENSOR_CTLE_FOR_URUS
+	default n
+	bool "enable camera sensor ctle for urus"
+	help
+	  This is enabling camera sensor ctle for urus feature.
+
+config MOT_ATT_PD_WORKAROUND
+	default n
+	bool "enable imx09a ATT PD workaround"
+	help
+	  This is enabling imx09a ATT PD workaround.
+
+config MOT_PON_LOG
+	default n
+	bool "enable saving pon log"
+	help
+		This is enabling pon log saving.
+
 config SPS
 	tristate "SPS support"
 	select GENERIC_ALLOCATOR
@@ -551,8 +737,8 @@ config QCOM_WDOG_BITE_EARLY_PANIC
 config QCOM_WATCHDOG_BARK_TIME
 	depends on QCOM_WDT_CORE
 	int "Qualcomm Technologies, Inc. Watchdog bark time in ms"
-	default 11000
-	range 11000 11000
+	default 16000
+	range 11000 22000
 	help
 	  The amount of time, in milliseconds, that should elapse after
 	  a watchdog timer reset before a bark interrupt is sent from the
@@ -1060,6 +1246,15 @@ config QCOM_PANEL_EVENT_NOTIFIER
 	  panel events such as panel on , panel off, fps change etc.  clients
 	  can use these notifications for power saving or align its operations
 	  with display panel power state.
+
+config MOT_QCOM_PANEL_NOTIFIER
+	default n
+	depends on QCOM_PANEL_EVENT_NOTIFIER
+	bool "enable MOT extension for QCOM Panel Notifier"
+	help
+	  Enable this to allow Motorola-specific clients,
+          such as the fingerprint sensor driver, to receive display panel state notifications.
+          This is used for power management optimizations.
 
 config RENAME_DEVICES
 	tristate "Rename  block and network device names"

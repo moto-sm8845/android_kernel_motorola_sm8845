@@ -2031,12 +2031,12 @@ static int dwc3_msm_ep_enable(struct usb_ep *ep,
 	int ret;
 
 	if (!ep || !desc || desc->bDescriptorType != USB_DT_ENDPOINT) {
-		pr_debug("dwc3: invalid parameters\n");
+		pr_err("dwc3: invalid parameters\n");
 		return -EINVAL;
 	}
 
 	if (!desc->wMaxPacketSize) {
-		pr_debug("dwc3: missing wMaxPacketSize\n");
+		pr_err("dwc3: missing wMaxPacketSize\n");
 		return -EINVAL;
 	}
 
@@ -3615,7 +3615,7 @@ void dwc3_msm_notify_event(struct dwc3 *dwc,
 			schedule_work(&mdwc->restart_usb_work);
 		break;
 	case DWC3_CONTROLLER_CONNDONE_EVENT:
-		dev_dbg(mdwc->dev, "DWC3_CONTROLLER_CONNDONE_EVENT received\n");
+		dev_info(mdwc->dev, "DWC3_CONTROLLER_CONNDONE_EVENT received\n");
 
 		/*
 		 * SW WA for CV9 RESET DEVICE TEST(TD 9.23) compliance failure.
@@ -3650,48 +3650,49 @@ void dwc3_msm_notify_event(struct dwc3 *dwc,
 					PWR_EVNT_IRQ_MASK_REG,
 					PWR_EVNT_LPM_OUT_L1_MASK, 1);
 
+		dev_info(mdwc->dev, "%s: set in_lpm=0\n", __func__);
 		atomic_set(&mdwc->in_lpm, 0);
 		mdwc3_update_u1u2_value(dwc);
 		set_bit(CONN_DONE, &mdwc->inputs);
 		queue_work(mdwc->sm_usb_wq, &mdwc->sm_work);
 		break;
 	case DWC3_GSI_EVT_BUF_ALLOC:
-		dev_dbg(mdwc->dev, "DWC3_GSI_EVT_BUF_ALLOC\n");
+		dev_info(mdwc->dev, "DWC3_GSI_EVT_BUF_ALLOC\n");
 		dwc3_gsi_event_buf_alloc(dwc);
 		break;
 	case DWC3_CONTROLLER_PULLUP_ENTER:
-		dev_dbg(mdwc->dev, "DWC3_CONTROLLER_PULLUP_ENTER %d\n", value);
+		dev_info(mdwc->dev, "DWC3_CONTROLLER_PULLUP_ENTER %d\n", value);
 		/* ignore pullup when role switch from device to host */
 		if (mdwc->vbus_active)
 			usb_redriver_gadget_pullup_enter(mdwc->redriver, value);
 		break;
 	case DWC3_CONTROLLER_PULLUP_EXIT:
-		dev_dbg(mdwc->dev, "DWC3_CONTROLLER_PULLUP_EXIT %d\n", value);
+		dev_info(mdwc->dev, "DWC3_CONTROLLER_PULLUP_EXIT %d\n", value);
 		/* ignore pullup when role switch from device to host */
 		if (mdwc->vbus_active)
 			usb_redriver_gadget_pullup_exit(mdwc->redriver, value);
 		break;
 	case DWC3_GSI_EVT_BUF_SETUP:
-		dev_dbg(mdwc->dev, "DWC3_GSI_EVT_BUF_SETUP\n");
+		dev_info(mdwc->dev, "DWC3_GSI_EVT_BUF_SETUP\n");
 		handle_gsi_buffer_setup_event(dwc);
 		break;
 	case DWC3_GSI_EVT_BUF_CLEANUP:
-		dev_dbg(mdwc->dev, "DWC3_GSI_EVT_BUF_CLEANUP\n");
+		dev_info(mdwc->dev, "DWC3_GSI_EVT_BUF_CLEANUP\n");
 		handle_gsi_buffer_cleanup_event(dwc);
 		break;
 	case DWC3_GSI_EVT_BUF_FREE:
-		dev_dbg(mdwc->dev, "DWC3_GSI_EVT_BUF_FREE\n");
+		dev_info(mdwc->dev, "DWC3_GSI_EVT_BUF_FREE\n");
 		handle_gsi_buffer_free_event(dwc);
 		break;
 	case DWC3_GSI_EVT_BUF_CLEAR:
-		dev_dbg(mdwc->dev, "DWC3_GSI_EVT_BUF_CLEAR\n");
+		dev_info(mdwc->dev, "DWC3_GSI_EVT_BUF_CLEAR\n");
 		handle_gsi_buffer_clear_event(dwc);
 		break;
 	case DWC3_CONTROLLER_NOTIFY_DISABLE_UPDXFER:
 		dwc3_msm_dbm_disable_updxfer(dwc, value);
 		break;
 	case DWC3_CONTROLLER_NOTIFY_CLEAR_DB:
-		dev_dbg(mdwc->dev, "DWC3_CONTROLLER_NOTIFY_CLEAR_DB\n");
+		dev_info(mdwc->dev, "DWC3_CONTROLLER_NOTIFY_CLEAR_DB\n");
 		handle_gsi_clear_db(dwc);
 		break;
 	case DWC3_IMEM_UPDATE_PID:
@@ -4315,7 +4316,7 @@ static int dwc3_clk_enable_disable(struct dwc3_msm *mdwc, bool enable, bool togg
 	else if (!(mdwc->lpm_flags & MDWC3_POWER_COLLAPSE))
 		core_clk_rate = mdwc->core_clk_rate;
 
-	dev_dbg(mdwc->dev, "%s: set core clk rate %ld\n", __func__,
+	dev_info(mdwc->dev, "%s: set core clk rate %ld\n", __func__,
 		core_clk_rate);
 	clk_set_rate(mdwc->core_clk, core_clk_rate);
 	ret = clk_prepare_enable(mdwc->core_clk);
@@ -4430,7 +4431,7 @@ static int dwc3_msm_check_suspend(struct dwc3_msm *mdwc)
 		if (!mdwc->in_host_mode) {
 			evt = dwc->ev_buf;
 			if ((evt->flags & DWC3_EVENT_PENDING)) {
-				dev_dbg(mdwc->dev,
+				dev_info(mdwc->dev,
 					"%s: %d device events pending, abort suspend\n",
 					__func__, evt->count / 4);
 				return -EBUSY;
@@ -4463,7 +4464,7 @@ static int dwc3_msm_check_suspend(struct dwc3_msm *mdwc)
 		 * and OTG state machine will go for LPM later, after completing
 		 * transition to IDLE state.
 		 */
-		dev_dbg(mdwc->dev,
+		dev_info(mdwc->dev,
 			"%s: cable disconnected while not in idle otg state\n",
 			__func__);
 		return -EBUSY;
@@ -4546,7 +4547,7 @@ static int dwc3_msm_suspend(struct dwc3_msm *mdwc, bool force_power_collapse)
 
 	mutex_lock(&mdwc->suspend_resume_mutex);
 	if (atomic_read(&mdwc->in_lpm)) {
-		dev_dbg(mdwc->dev, "%s: Already suspended\n", __func__);
+		dev_info(mdwc->dev, "%s: Already suspended\n", __func__);
 		mutex_unlock(&mdwc->suspend_resume_mutex);
 		return 0;
 	}
@@ -4632,13 +4633,14 @@ static int dwc3_msm_suspend(struct dwc3_msm *mdwc, bool force_power_collapse)
 	 * event is received.
 	 */
 	if (mdwc->lpm_to_suspend_delay) {
-		dev_dbg(mdwc->dev, "defer suspend with %d(msecs)\n",
+		dev_info(mdwc->dev, "defer suspend with %d(msecs)\n",
 					mdwc->lpm_to_suspend_delay);
 		pm_wakeup_event(mdwc->dev, mdwc->lpm_to_suspend_delay);
 	} else {
 		pm_relax(mdwc->dev);
 	}
 
+	dev_info(mdwc->dev, "%s: set in_lpm=1\n", __func__);
 	atomic_set(&mdwc->in_lpm, 1);
 
 	/*
@@ -4757,7 +4759,7 @@ static int dwc3_msm_resume(struct dwc3_msm *mdwc)
 
 	mutex_lock(&mdwc->suspend_resume_mutex);
 	if (!atomic_read(&mdwc->in_lpm)) {
-		dev_dbg(mdwc->dev, "%s: Already resumed\n", __func__);
+		dev_info(mdwc->dev, "%s: Already resumed\n", __func__);
 		mutex_unlock(&mdwc->suspend_resume_mutex);
 		return 0;
 	}
@@ -4868,6 +4870,7 @@ static int dwc3_msm_resume(struct dwc3_msm *mdwc)
 		mdwc->lpm_flags &= ~MDWC3_POWER_COLLAPSE;
 	}
 
+	dev_info(mdwc->dev, "%s: set in_lpm=0\n", __func__);
 	atomic_set(&mdwc->in_lpm, 0);
 
 	/* enable power evt irq for IN P3 detection */
@@ -5088,6 +5091,7 @@ skip_update:
 	if (mdwc->resume_pending) {
 		pm_runtime_resume(mdwc->dev);
 		mdwc->resume_pending = false;
+		dev_info(mdwc->dev, "%s: set resume_pending to false\n", __func__);
 	}
 
 	if (atomic_read(&mdwc->pm_suspended)) {
@@ -5162,10 +5166,14 @@ static irqreturn_t msm_dwc3_pwr_irq_thread(int irq, void *_mdwc)
 {
 	struct dwc3_msm *mdwc = _mdwc;
 
-	if (atomic_read(&mdwc->in_lpm))
+	dev_info(mdwc->dev, "%s received %d\n", __func__, irq);
+	if (atomic_read(&mdwc->in_lpm)) {
+		dev_info(mdwc->dev, "%s pwr irq resume\n", __func__);
 		dwc3_resume_work(&mdwc->resume_work);
-	else
+	} else {
+		dev_info(mdwc->dev, "%s pwr irq handle\n", __func__);
 		dwc3_pwr_event_handler(mdwc);
+	}
 
 	dbg_event(0xFF, "PWR IRQ", atomic_read(&mdwc->in_lpm));
 	return IRQ_HANDLED;
@@ -5175,7 +5183,7 @@ static irqreturn_t msm_dwc3_pwr_irq(int irq, void *data)
 {
 	struct dwc3_msm *mdwc = data;
 
-	dev_dbg(mdwc->dev, "%s received %d\n", __func__, irq);
+	dev_info(mdwc->dev, "%s received %d\n", __func__, irq);
 	/*
 	 * When in Low Power Mode, can't read PWR_EVNT_IRQ_STAT_REG to acertain
 	 * which interrupts have been triggered, as the clocks are disabled.
@@ -5185,8 +5193,13 @@ static irqreturn_t msm_dwc3_pwr_irq(int irq, void *data)
 	 */
 	if (atomic_read(&mdwc->in_lpm)) {
 		/* set this to call dwc3_msm_resume() */
+		dev_info(mdwc->dev, "%s resume_pending=%d, set resume_pending\n", __func__, mdwc->resume_pending);
 		mdwc->resume_pending = true;
 		return IRQ_WAKE_THREAD;
+	} else {
+		/* don't set this to call dwc3_msm_resume()when exit LPM */
+		dev_info(mdwc->dev, "%s resume_pending=%d, clean resume_pending\n", __func__, mdwc->resume_pending);
+		mdwc->resume_pending = false;
 	}
 
 	dwc3_pwr_event_handler(mdwc);
@@ -5549,7 +5562,7 @@ static inline const char *dwc3_msm_usb_role_string(enum usb_role role)
 
 static bool dwc3_msm_role_allowed(struct dwc3_msm *mdwc, enum usb_role role)
 {
-	dev_dbg(mdwc->dev, "%s: dr_mode=%s role_requested=%s\n",
+	dev_info(mdwc->dev, "%s: dr_mode=%s role_requested=%s\n",
 			__func__, usb_dr_modes[mdwc->dr_mode],
 			dwc3_msm_usb_role_string(role));
 
@@ -6055,6 +6068,7 @@ static int dwc3_start_stop_device(struct dwc3_msm *mdwc, bool start)
 
 static void dwc3_msm_clear_dp_only_params(struct dwc3_msm *mdwc)
 {
+	dev_info(mdwc->dev, "resetting dp params for USB ss\n");
 	dbg_log_string("resetting params for USB ss\n");
 	mdwc->ss_release_called = false;
 	dwc3_msm_clear_usbphy_flags(mdwc->ss_phy, PHY_DP_MODE);
@@ -6066,6 +6080,7 @@ static void dwc3_msm_clear_dp_only_params(struct dwc3_msm *mdwc)
 
 static void dwc3_msm_set_dp_only_params(struct dwc3_msm *mdwc)
 {
+        dev_info(mdwc->dev, "set dp params for USB\n");
 	usb_redriver_release_lanes(mdwc->redriver,
 				mdwc->typec_orientation & PHY_LANE_A ?
 				ORIENTATION_CC1 : ORIENTATION_CC2, 4);
@@ -6088,19 +6103,23 @@ int dwc3_msm_set_dp_mode(struct device *dev, bool dp_connected, int lanes, int o
 		return -EAGAIN;
 	}
 
-	dev_dbg(dev, "lanes %d, connect %d\n", lanes, dp_connected);
+	dev_info(dev, "lanes %d, connect %d\n", lanes, dp_connected);
 	/* flush any pending work */
 	flush_work(&mdwc->resume_work);
 	flush_workqueue(mdwc->sm_usb_wq);
 
+	dev_info(dev, "DP: cur_state:%d new_state:%d lanes:%d\n",
+				mdwc->dp_state, dp_connected, lanes);
 	dbg_log_string("DP: cur_state:%d new_state:%d lanes:%d\n",
 				mdwc->dp_state, dp_connected, lanes);
 	if (dp_connected && (lanes == mdwc->dp_state)) {
+		dev_info(dev, "DP lane already configured\n");
 		dbg_log_string("DP lane already configured\n");
 		return 0;
 	}
 
 	if (!dp_connected) {
+		dev_info(dev, "DP not connected, refcnt:%d\n", mdwc->refcnt_dp_usb);
 		dbg_log_string("DP not connected, refcnt:%d\n", mdwc->refcnt_dp_usb);
 
 		mutex_lock(&mdwc->role_switch_mutex);
@@ -6115,10 +6134,11 @@ int dwc3_msm_set_dp_mode(struct device *dev, bool dp_connected, int lanes, int o
 			mdwc->refcnt_dp_usb--;
 		mdwc->dp_state = DP_NONE;
 		if (mdwc->drd_state == DRD_STATE_HOST) {
+			WARN_ON_ONCE(mdwc->refcnt_dp_usb < 0);
 			ret = dwc3_msm_altmode_enable_usb(mdwc);
 			if (ret)
 				dev_err(dev, "failed to setup retimer to USB: %d\n", ret);
-			if (!mdwc->refcnt_dp_usb)
+			if (mdwc->refcnt_dp_usb <= 0)
 				dwc3_start_stop_host(mdwc, false);
 		} else {
 			ret = dwc3_msm_altmode_safe(mdwc);
@@ -6133,6 +6153,7 @@ int dwc3_msm_set_dp_mode(struct device *dev, bool dp_connected, int lanes, int o
 		return ret;
 	}
 
+	dev_info(dev, "Set DP lanes:%d refcnt:%d\n", lanes, mdwc->refcnt_dp_usb);
 	dbg_log_string("Set DP lanes:%d refcnt:%d\n", lanes, mdwc->refcnt_dp_usb);
 
 	ret = dwc3_msm_altmode_enable_dp(mdwc, svid, pin_assign, hpd_state, hpd_irq);
@@ -6163,6 +6184,7 @@ int dwc3_msm_set_dp_mode(struct device *dev, bool dp_connected, int lanes, int o
 		dwc3_msm_set_usbphy_flags(mdwc->ss_phy, PHY_USB_DP_CONCURRENT_MODE);
 		phy_set_mode_ext(mdwc->usb3_phy, PHY_MODE_USB_HOST, DP_2_LANE);
 		pm_runtime_put_sync(&mdwc->dwc3->dev);
+		dev_info(dev, "Set DP 2 lanes: success, refcnt:%d\n", mdwc->refcnt_dp_usb);
 		dbg_log_string("Set DP 2 lanes: success, refcnt:%d\n", mdwc->refcnt_dp_usb);
 		return 0;
 	}
@@ -6179,7 +6201,7 @@ int dwc3_msm_set_dp_mode(struct device *dev, bool dp_connected, int lanes, int o
 		ret = dwc3_start_stop_host(mdwc, false);
 		if (ret)
 			goto exit;
-
+		dev_info(dev, "stop host mode\n");
 		dwc3_msm_set_dp_only_params(mdwc);
 		dwc3_start_stop_host(mdwc, true);
 	} else if (mdwc->vbus_active) {
@@ -6187,13 +6209,13 @@ int dwc3_msm_set_dp_mode(struct device *dev, bool dp_connected, int lanes, int o
 		ret = dwc3_start_stop_device(mdwc, false);
 		if (ret)
 			goto exit;
-
+		dev_info(dev, "stop device mode\n");
 		dwc3_msm_set_dp_only_params(mdwc);
 		dwc3_start_stop_device(mdwc, true);
 	} else {
 		while (test_bit(WAIT_FOR_LPM, &mdwc->inputs))
 			msleep(20);
-
+		dev_info(dev, "USB is not active.\n");
 		dbg_log_string("USB is not active.\n");
 		dwc3_msm_set_dp_only_params(mdwc);
 	}
@@ -6202,6 +6224,7 @@ int dwc3_msm_set_dp_mode(struct device *dev, bool dp_connected, int lanes, int o
 		mdwc->refcnt_dp_usb++;
 
 exit:
+	dev_info(dev, "Set DP 4 lanes: %d refcnt:%d\n", ret, mdwc->refcnt_dp_usb);
 	if (ret)
 		mdwc->dp_state = DP_NONE;
 	dbg_log_string("Set DP 4 lanes: %d refcnt:%d\n", ret, mdwc->refcnt_dp_usb);
@@ -6254,7 +6277,7 @@ static int dwc3_msm_restart_usb_gadget(struct dwc3_msm *mdwc)
 	mdwc->in_restart = true;
 
 	if (!mdwc->vbus_active) {
-		dev_dbg(mdwc->dev, "%s bailing out in disconnect\n", __func__);
+		dev_info(mdwc->dev, "%s bailing out in disconnect\n", __func__);
 		mdwc->err_evt_seen = false;
 		mdwc->in_restart = false;
 		return 0;
@@ -6269,7 +6292,7 @@ static int dwc3_msm_restart_usb_gadget(struct dwc3_msm *mdwc)
 		msleep(20);
 
 	if (!timeout) {
-		dev_dbg(mdwc->dev,
+		dev_info(mdwc->dev,
 			"Not in LPM after disconnect, forcing suspend...\n");
 		dbg_event(0xFF, "ReStart:RT SUSP",
 			atomic_read(&mdwc->dev->power.usage_count));
@@ -6294,7 +6317,7 @@ static void dwc3_restart_usb_work(struct work_struct *w)
 	enum usb_role role;
 
 	if (atomic_read(&mdwc->in_lpm)) {
-		dev_dbg(mdwc->dev, "%s failed!!!\n", __func__);
+		dev_info(mdwc->dev, "%s failed!!!\n", __func__);
 		return;
 	}
 
@@ -7160,6 +7183,7 @@ static int dwc3_msm_probe(struct platform_device *pdev)
 			.allow_userspace_control = true,
 		};
 
+		dwc3_msm_set_role(mdwc, USB_ROLE_NONE);
 		role_desc.fwnode = dev_fwnode(&pdev->dev);
 		mdwc->role_switch = usb_role_switch_register(mdwc->dev,
 								&role_desc);
@@ -7696,6 +7720,7 @@ static int dwc3_otg_start_host(struct dwc3_msm *mdwc, int on)
 	struct dwc3 *dwc = platform_get_drvdata(mdwc->dwc3);
 
 	if (on) {
+                dev_info(mdwc->dev, "%s: turn on host\n", __func__);
 		dev_dbg(mdwc->dev, "%s: turn on host\n", __func__);
 
 		ret = dwc3_msm_altmode_enable_usb(mdwc);
@@ -7824,7 +7849,7 @@ static int dwc3_otg_start_host(struct dwc3_msm *mdwc, int on)
 		pm_runtime_mark_last_busy(mdwc->dev);
 		pm_runtime_put_sync_autosuspend(mdwc->dev);
 	} else {
-		dev_dbg(mdwc->dev, "%s: turn off host\n", __func__);
+		dev_info(mdwc->dev, "%s: turn off host\n", __func__);
 
 		ret = dwc3_msm_altmode_safe(mdwc);
 		if (ret) {
@@ -7941,7 +7966,7 @@ static int dwc3_otg_start_peripheral(struct dwc3_msm *mdwc, int on)
 		atomic_read(&mdwc->dev->power.usage_count));
 
 	if (on) {
-		dev_dbg(mdwc->dev, "%s: turn on gadget\n", __func__);
+		dev_info(mdwc->dev, "%s: turn on gadget\n", __func__);
 
 		ret = dwc3_msm_altmode_enable_usb(mdwc);
 		if (ret) {
@@ -8015,7 +8040,7 @@ static int dwc3_otg_start_peripheral(struct dwc3_msm *mdwc, int on)
 			mdwc->force_disconnect = false;
 		}
 	} else {
-		dev_dbg(mdwc->dev, "%s: turn off gadget\n", __func__);
+		dev_info(mdwc->dev, "%s: turn off gadget\n", __func__);
 
 		ret = dwc3_msm_altmode_safe(mdwc);
 		if (ret) {
@@ -8123,7 +8148,7 @@ static void dwc3_otg_sm_work(struct work_struct *w)
 	}
 
 	state = dwc3_drd_state_string(mdwc->drd_state);
-	dev_dbg(mdwc->dev, "%s state\n", state);
+	dev_info(mdwc->dev, "%s state\n", state);
 	dbg_event(0xFF, state, 0);
 
 	/* Check OTG state */
@@ -8177,13 +8202,13 @@ static void dwc3_otg_sm_work(struct work_struct *w)
 		fallthrough;
 	case DRD_STATE_IDLE:
 		if (test_bit(WAIT_FOR_LPM, &mdwc->inputs)) {
-			dev_dbg(mdwc->dev, "still not in lpm, wait.\n");
+			dev_info(mdwc->dev, "still not in lpm, wait.\n");
 			dbg_event(0xFF, "WAIT_FOR_LPM", 0);
 			break;
 		}
 
 		if (!test_bit(ID, &mdwc->inputs)) {
-			dev_dbg(mdwc->dev, "!id\n");
+			dev_info(mdwc->dev, "!id\n");
 			mdwc->drd_state = DRD_STATE_HOST;
 
 			ret = dwc3_otg_start_host(mdwc, 1);
@@ -8217,7 +8242,7 @@ static void dwc3_otg_sm_work(struct work_struct *w)
 	case DRD_STATE_PERIPHERAL:
 		if (!test_bit(B_SESS_VLD, &mdwc->inputs) ||
 				!test_bit(ID, &mdwc->inputs)) {
-			dev_dbg(mdwc->dev, "!id || !bsv\n");
+			dev_info(mdwc->dev, "!id || !bsv\n");
 			mdwc->drd_state = DRD_STATE_IDLE;
 			dwc3_otg_start_peripheral(mdwc, 0);
 			/*
@@ -8231,7 +8256,7 @@ static void dwc3_otg_sm_work(struct work_struct *w)
 			work = true;
 		} else if (test_bit(B_SUSPEND, &mdwc->inputs) &&
 			test_bit(B_SESS_VLD, &mdwc->inputs)) {
-			dev_dbg(mdwc->dev, "BPER bsv && susp\n");
+			dev_info(mdwc->dev, "BPER bsv && susp\n");
 			mdwc->drd_state = DRD_STATE_PERIPHERAL_SUSPEND;
 			/*
 			 * Decrement pm usage count upon bus suspend.
@@ -8253,11 +8278,11 @@ static void dwc3_otg_sm_work(struct work_struct *w)
 
 	case DRD_STATE_PERIPHERAL_SUSPEND:
 		if (!test_bit(B_SESS_VLD, &mdwc->inputs)) {
-			dev_dbg(mdwc->dev, "BSUSP: !bsv\n");
+			dev_info(mdwc->dev, "BSUSP: !bsv\n");
 			mdwc->drd_state = DRD_STATE_IDLE;
 			dwc3_otg_start_peripheral(mdwc, 0);
 		} else if (!test_bit(B_SUSPEND, &mdwc->inputs)) {
-			dev_dbg(mdwc->dev, "BSUSP !susp\n");
+			dev_info(mdwc->dev, "BSUSP !susp\n");
 			mdwc->drd_state = DRD_STATE_PERIPHERAL;
 			/*
 			 * Increment pm usage count upon host
@@ -8279,12 +8304,12 @@ static void dwc3_otg_sm_work(struct work_struct *w)
 
 	case DRD_STATE_HOST:
 		if (test_bit(ID, &mdwc->inputs)) {
-			dev_dbg(mdwc->dev, "id\n");
+			dev_info(mdwc->dev, "id\n");
 			dwc3_otg_start_host(mdwc, 0);
 			mdwc->drd_state = DRD_STATE_IDLE;
 			work = true;
 		} else if (dwc->current_dr_role == DWC3_GCTL_PRTCAP_HOST) {
-			dev_dbg(mdwc->dev, "still in a_host state. Resuming root hub.\n");
+			dev_info(mdwc->dev, "still in a_host state. Resuming root hub.\n");
 			dbg_event(0xFF, "XHCIResume", 0);
 			ret = pm_runtime_resume(&dwc->xhci->dev);
 			if (ret > 0) {
