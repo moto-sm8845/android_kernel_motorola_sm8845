@@ -272,12 +272,23 @@ int qtee_shmbridge_driver_init(void)
 	struct qcom_tzmem_pool_config pool_config;
 
 	memset(&pool_config, 0, sizeof(pool_config));
-	if (IS_ENABLED(CONFIG_QCOM_TZMEM_LOW_MEMORY))
+	if (IS_ENABLED(CONFIG_QCOM_TZMEM_LOW_MEMORY)) {
+		/*
+		 * Low-memory targets (the *-tuivm configs): pin the bridge pool
+		 * at 224K static with no on-demand growth.
+		 */
 		pool_config.initial_size = SZ_256K - SZ_32K; /* 224K */
-	else
+		pool_config.policy = QCOM_TZMEM_POLICY_STATIC;
+		pool_config.max_size = pool_config.initial_size;
+	} else {
+		/*
+		 * Normal targets including ARCH_CANOE (SM8845/SM8850): 1M..8M
+		 * on-demand pool (matches Motorola ac9d014eb056 and CLO).
+		 */
 		pool_config.initial_size = SZ_1M;
-	pool_config.policy = QCOM_TZMEM_POLICY_ON_DEMAND;
-	pool_config.max_size = SZ_8M;
+		pool_config.policy = QCOM_TZMEM_POLICY_ON_DEMAND;
+		pool_config.max_size = SZ_8M;
+	}
 	pool_config.is_cached = true;
 
 	shmbridge_pool = qcom_tzmem_pool_new(&pool_config);
