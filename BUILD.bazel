@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0
 
+load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
 load(":kleaf-scripts/msm_kernel_extensions.bzl", "define_top_level_rules")
 load("//build/kernel/kleaf:hermetic_tools.bzl", "hermetic_genrule")
 load("//build/kernel/kleaf:kernel.bzl", "ddk_headers", "ddk_uapi_headers")
@@ -60,6 +61,39 @@ load(":kleaf-scripts/targets/vienna_le.bzl", "define_vienna_le")
 load(":kleaf-scripts/targets/waipio.bzl", "define_waipio")
 
 exports_files(["android/abi_gki_aarch64_qcom"])
+
+# One checkout serves both avr and vantage, but their stock touchscreen
+# modules are compiled with different feature flags.  avr sets this flag from
+# its BoardConfig; vantage leaves the default so it keeps the stock baseline.
+string_flag(
+    name = "avr_touchscreen",
+    build_setting_default = "false",
+)
+
+config_setting(
+    name = "avr_touchscreen_enabled",
+    flag_values = {":avr_touchscreen": "true"},
+    visibility = ["//visibility:public"],
+)
+
+string_flag(
+    name = "moto_product",
+    build_setting_default = "vantage",
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "moto_product_vantage",
+    flag_values = {":moto_product": "vantage"},
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "moto_product_avr",
+    flag_values = {":moto_product": "avr"},
+    visibility = ["//visibility:public"],
+)
+
 
 define_top_level_rules()
 
@@ -202,7 +236,7 @@ ddk_uapi_headers_cc_library(
 
 hermetic_genrule(
     name = "kconfig.msm.generated",
-    srcs = glob(["**/Kconfig*"]) + ["//motorola/kernel/modules:moto_kconfigs_group"],
+    srcs = glob(["**/Kconfig*"]) + ["//vendor/motorola/sm8845-modules/motorola:moto_kconfigs_group"],
     outs = ["Kconfig.ext"],
     cmd = "KCONFIG_EXT_PREFIX={}/ $(location flatten_kconfig.sh) $(location Kconfig.msm) >$@".format(package_name()),
     tools = ["flatten_kconfig.sh"],
@@ -265,6 +299,7 @@ filegroup(
         "//common:drivers/thermal/thermal_thresholds.h",
         "//common:drivers/tty/hvc/hvc_console.h",
         "//common:drivers/ufs/core/ufshcd-crypto.h",
+        "//common:drivers/ufs/core/ufshcd-priv.h",
         "//common:drivers/ufs/host/ufshcd-pltfrm.h",
         "//common:drivers/usb/dwc3/core.h",
         "//common:drivers/usb/dwc3/debug.h",

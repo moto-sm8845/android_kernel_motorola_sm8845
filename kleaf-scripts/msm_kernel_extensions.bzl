@@ -1,5 +1,5 @@
 load("@bazel_skylib//rules:common_settings.bzl", "bool_flag")
-load("//vendor/qcom/sm8850-devicetrees:qcom/platform_map.bzl", _get_custom_dtbo_img_list = "get_custom_dtbo_img_list", _get_dtb_list = "get_dtb_list", _get_dtbo_list = "get_dtbo_list")
+load("//vendor/motorola/sm8845-devicetrees:qcom/platform_map.bzl", _get_custom_dtbo_img_list = "get_custom_dtbo_img_list", _get_dtb_list = "get_dtb_list", _get_dtbo_list = "get_dtbo_list", _get_techpack_dtbo_list = "get_techpack_dtbo_list")
 
 def define_top_level_rules():
     for skippable in ["abl", "dtc", "abi"]:
@@ -33,11 +33,15 @@ def get_dtb_list(target):
 def get_dtbo_list(target):
     return _get_dtbo_list(target)
 
+def get_techpack_dtbo_list(target):
+    return _get_techpack_dtbo_list(target)
+
+
 def get_custom_dtbo_img_list(target):
     return _get_custom_dtbo_img_list(target)
 
 def get_dtstree(target):
-    return "//vendor/qcom/sm8850-devicetrees:msm_dt"
+    return "//vendor/motorola/sm8845-devicetrees:msm_dt"
 
 def get_vendor_ramdisk_binaries(target, flavor = None):
     return None

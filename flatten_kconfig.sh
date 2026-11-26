@@ -9,6 +9,9 @@ while IFS= read -r line ; do
 	if [[ "$line" =~ source\ \"(.*)\" ]] ; then
 		f="${BASH_REMATCH[1]/(/{}"
 		f="${f/)/\}}"
+		# Moto links the modules repo at motorola/kernel/modules; here it lives at
+		# vendor/motorola/sm8845-modules/motorola.
+		f="${f/#motorola\/kernel\/modules\//vendor\/motorola\/sm8845-modules\/motorola\/}"
 		# shellcheck disable=SC2086
 		"$0" "$(eval echo "${f}")"
 	else

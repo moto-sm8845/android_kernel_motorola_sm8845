@@ -21,7 +21,7 @@ PHONY_TARGETS = ["16k"]
 DEFAULT_SKIP_LIST = []
 MSM_EXTENSIONS = "build/msm_kernel_extensions.bzl"
 ABL_EXTENSIONS = "build/abl_extensions.bzl"
-DEFAULT_MSM_EXTENSIONS_SRC = "../soc-repo/kleaf-scripts/msm_kernel_extensions.bzl"
+DEFAULT_MSM_EXTENSIONS_SRC = "../vendor/motorola/sm8845/kleaf-scripts/msm_kernel_extensions.bzl"
 DEFAULT_ABL_EXTENSIONS_SRC = "../bootable/bootloader/edk2/abl_extensions.bzl"
 DEFAULT_OUT_DIR = "{workspace}/out/msm-kernel-{target}-{variant}"
 GH_VARIANTS =["perf", "consolidate"]
@@ -79,16 +79,16 @@ class BazelBuilder:
     def __init__(
             self, target_list, skip_list, out_dir, cache_dir,
             dry_run, target_build_variant, user_opts, abl_only):
-        self.workspace = os.path.realpath(
-            os.path.join(os.path.dirname(os.path.realpath(__file__)), "..")
-        )
+        script_dir = os.path.dirname(os.path.realpath(__file__))
+        self.workspace = script_dir
+        while not os.path.exists(os.path.join(self.workspace, "tools", "bazel")):
+            parent = os.path.dirname(self.workspace)
+            if parent == self.workspace:
+                logging.error("failed to find Bazel binary under %s", script_dir)
+                sys.exit(1)
+            self.workspace = parent
         self.bazel_bin = os.path.join(self.workspace, "tools", "bazel")
-        if not os.path.exists(self.bazel_bin):
-            logging.error("failed to find Bazel binary at %s", self.bazel_bin)
-            sys.exit(1)
-        self.kernel_dir = os.path.basename(
-            (os.path.dirname(os.path.realpath(__file__)))
-        )
+        self.kernel_dir = os.path.relpath(script_dir, self.workspace)
 
         for t, v in target_list:
             if not t or not v:
@@ -327,7 +327,7 @@ class BazelBuilder:
     def clean_legacy_generated_files(self):
         """Clean generated files from legacy build to avoid conflicts with Bazel"""
         for f in glob.glob(
-                "{}/soc-repo/arch/arm64/configs/vendor/*_defconfig".format(
+                "{}/vendor/motorola/sm8845/arch/arm64/configs/vendor/*_defconfig".format(
                     self.workspace)):
             os.remove(f)
 
@@ -433,13 +433,13 @@ class BazelBuilder:
             return target.get_out_dir("dist")
 
         def _run_one(target):
-            # //soc-repo:art_defconfig_dist -> {bazel_bin}/soc-repo/art_defconfig_dist
+            # //vendor/motorola/sm8845:art_defconfig_dist -> {bazel_bin}/vendor/motorola/sm8845/art_defconfig_dist
             pkg  = target.bazel_label[2:].split(":")[0]
             name = target.bazel_label.split(":")[1]
             script = os.path.join(bazel_bin, pkg, name)
 
             # Fallback 1: cross-package targets whose scripts live outside
-            # the default soc-repo/ path in bazel-bin.
+            # the default vendor/motorola/sm8845/ path in bazel-bin.
             if not os.path.isfile(script):
                 result = subprocess.run(
                     ["find", bazel_bin, "-maxdepth", "5",
@@ -595,7 +595,7 @@ class BazelBuilder:
 
         if self.skip_list:
             self.user_opts.extend([
-                "--//soc-repo:skip_{}=true".format(s)
+                "--//vendor/motorola/sm8845:skip_{}=true".format(s)
                 for s in self.skip_list if s != 'abi'])
 
         self.user_opts.append("--incompatible_sandbox_hermetic_tmp=false")
@@ -686,7 +686,7 @@ def main():
         action="append",
         default=[],
         help=("Skip specific build rules (e.g. --skip abl will skip"
-              " the //soc-repo:<target>_<variant>_abl build)"),
+              " the //vendor/motorola/sm8845:<target>_<variant>_abl build)"),
     )
     parser.add_argument(
         "-o",

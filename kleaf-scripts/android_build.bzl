@@ -58,6 +58,8 @@ def define_single_android_build(
         build_img_opts = None,
         dtb_target = None,
         ddk_config_deps = None,
+        extra_ddk_config_deps = None,
+        extra_defconfig_fragments = None,
         implicit_config_fragment = None,
         config_path = None,
         module_lists_name = None):
@@ -85,15 +87,24 @@ def define_single_android_build(
             else:
                 fail("Library target {} does not match stem {}_".format(t, stem))
 
+    module_ddk_config_deps = list(ddk_config_deps or [])
+    if extra_ddk_config_deps != None:
+        module_ddk_config_deps = module_ddk_config_deps + extra_ddk_config_deps
+
     modules = registry.define_modules(
         stem,
         config_fragment,
         base_kernel,
-        ddk_config_deps,
+        module_ddk_config_deps,
         implicit_config_fragment,
         config_path = config_path,
         library_names = library_names,
     )
+
+    module_ko_names = [
+        registry.out_map.get(module, "{}.ko".format(module.split("/")[-1])).split("/")[-1]
+        for module in modules
+    ]
 
     hermetic_genrule(
         name = "{}_vendor_blocklist_generated".format(stem),
@@ -118,9 +129,9 @@ def define_single_android_build(
         cmd = """
           touch "$@"
           for module in {mod_list}; do
-            basename "$$module".ko >> "$@"
+            echo "$$module" >> "$@"
           done
-        """.format(mod_list = " ".join(modules)),
+        """.format(mod_list = " ".join(module_ko_names)),
     )
 
     hermetic_genrule(
@@ -147,15 +158,17 @@ def define_single_android_build(
     )
 
     if dtb_target:
-        dtb_list, dtbo_list, custom_dtbo_img_list = define_qcom_dtbs(
+        dtb_list, dtbo_list, techpack_dtbo_list, custom_dtbo_img_list = define_qcom_dtbs(
             stem = stem,
             target = dtb_target,
             defconfig = "//common:arch/arm64/configs/gki_defconfig",
             cmdline = build_img_opts.kernel_vendor_cmdline_extras if build_img_opts else [""],
+            extra_post_defconfig_fragments = extra_defconfig_fragments,
         )
     else:
         dtb_list = None
         dtbo_list = None
+        techpack_dtbo_list = []
         custom_dtbo_img_list = []
 
     native.alias(
@@ -386,7 +399,7 @@ def define_single_android_build(
     # pkg_files rejects two sources landing on the same file in the flat dist
     # dir, which copy_to_dist_dir used to allow. Drop the GKI copy of every
     # module the msm tree rebuilds, keeping the msm one as before.
-    msm_module_kos = {"{}.ko".format(module.split("/")[-1]): None for module in modules}
+    msm_module_kos = {ko: None for ko in module_ko_names}
 
     # ":msm_kernel_build" is a label_flag and has no per module targets to
     # exclude, so refer to the kernel build it points at.
@@ -420,19 +433,36 @@ def define_single_android_build(
 
     dist_data.extend(define_techpack_modules(stem, name, variant))
 
+    techpack_dtbo_targets = [
+        ":{}_dtb_build/{}".format(stem, dtbo)
+        for dtbo in techpack_dtbo_list
+    ]
+
     pkg_files(
         name = "{}_dist_files".format(stem),
         srcs = dist_data,
-        excludes = gki_module_excludes,
+        excludes = gki_module_excludes + techpack_dtbo_targets,
         visibility = ["//visibility:private"],
         strip_prefix = strip_prefix.files_only(),
     )
 
+    dist_pkg_files = [":{}_dist_files".format(stem)]
+    if techpack_dtbo_targets:
+        pkg_files(
+            name = "{}_techpack_dtbo_dist_files".format(stem),
+            srcs = techpack_dtbo_targets,
+            prefix = "dtbo-techpack",
+            visibility = ["//visibility:private"],
+            strip_prefix = strip_prefix.files_only(),
+        )
+        dist_pkg_files.append(":{}_techpack_dtbo_dist_files".format(stem))
+
     pkg_install(
         name = "{}_dist".format(stem),
-        srcs = [":{}_dist_files".format(stem)],
+        srcs = dist_pkg_files,
         destdir = "out/msm-kernel-{}-{}/dist".format(name, variant),
     )
+
 
     define_abl_dist(stem, name, variant)
 

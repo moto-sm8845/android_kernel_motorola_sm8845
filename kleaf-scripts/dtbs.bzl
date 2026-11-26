@@ -1,5 +1,5 @@
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
-load(":kleaf-scripts/msm_kernel_extensions.bzl", "get_custom_dtbo_img_list", "get_dtb_list", "get_dtbo_list", "get_dtstree")
+load(":kleaf-scripts/msm_kernel_extensions.bzl", "get_custom_dtbo_img_list", "get_dtb_list", "get_dtbo_list", "get_dtstree", "get_techpack_dtbo_list")
 load("//build/kernel/kleaf:kernel.bzl", "kernel_build", "kernel_build_config")
 
 def define_qcom_dtb_setup():
@@ -34,18 +34,23 @@ def define_qcom_dtbs(
         stem,
         target,
         defconfig,
-        cmdline = [""]):
+        cmdline = [""],
+        extra_post_defconfig_fragments = None):
     """Build a the dtbs for a target/variant.
 
     Args:
         stem: The name of the rule
         target: Configuration to use to build the DTBs
         defconfig: defconfig for the kernel_build.
+        extra_post_defconfig_fragments: optional additional post_defconfig_fragments
+            (may be a list or select()).
 
     Returns:
-        A tuple:
-        - the first item is the list of DTBs to be built
-        - the second item is the list of DTBOs to be built
+        A list:
+        - dtb_list: base DTBs built
+        - dtbo_list: board DTBOs built
+        - techpack_dtbo_list: techpack overlay DTBOs built
+        - custom_dtbo_img_list: custom dtbo.img descriptors
     """
 
     write_file(
@@ -64,7 +69,14 @@ def define_qcom_dtbs(
 
     dtb_list = get_dtb_list(target)
     dtbo_list = get_dtbo_list(target)
+    techpack_dtbo_list = get_techpack_dtbo_list(target)
     custom_dtbo_img_list = get_custom_dtbo_img_list(target)
+
+    post_defconfig_fragments = [
+        ":{}_merged_defconfig".format(stem),
+    ]
+    if extra_post_defconfig_fragments != None:
+        post_defconfig_fragments = post_defconfig_fragments + extra_post_defconfig_fragments
 
     kernel_build(
         name = "{}_dtb_build".format(stem),
@@ -75,17 +87,16 @@ def define_qcom_dtbs(
         ],
         build_config = ":{}.build.config.qcom.dtb".format(stem),
         dtstree = get_dtstree(target),
-        outs = dtb_list + dtbo_list + ["vmlinux", "Module.symvers", "Image", "System.map", ".config"],
+        outs = dtb_list + dtbo_list + techpack_dtbo_list + ["vmlinux", "Module.symvers", "Image", "System.map", ".config"],
         base_kernel = ":{}_base_kernel".format(stem),
         kconfig_ext = ":kconfig.msm.generated",
         makefile = "//common:Makefile",
         defconfig = defconfig,
-        post_defconfig_fragments = [
-            ":{}_merged_defconfig".format(stem),
-        ],
+        post_defconfig_fragments = post_defconfig_fragments,
         make_goals = [
             "dtbs",
         ],
         visibility = ["//visibility:public"],
     )
-    return [dtb_list, dtbo_list, custom_dtbo_img_list]
+    return [dtb_list, dtbo_list, techpack_dtbo_list, custom_dtbo_img_list]
+

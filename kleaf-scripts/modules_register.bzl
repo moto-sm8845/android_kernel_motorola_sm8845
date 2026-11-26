@@ -73,6 +73,8 @@ def _generate_ddk_target(
         kconfigs = [":kconfig.msm.generated"],
         kernel_build = ":{}_base_kernel".format(target_variant),
         deps = ddk_config_deps,
+        # The moto DDK modules in sm8845-modules build against this config.
+        visibility = ["//visibility:public"],
     )
 
     if config_path:
@@ -178,6 +180,7 @@ def _generate_ddk_target(
 
 def create_module_registry():
     module_map = {}
+    module_out_map = {}
     hooks = []
 
     def register_hook(hook):
@@ -246,6 +249,7 @@ def create_module_registry():
         """
         if not module_map.get(config):
             module_map[config] = []
+        module_out_map[name] = out
         module_map[config].append(struct(
             name = name,
             srcs = srcs,
@@ -318,8 +322,10 @@ def create_module_registry():
 
     return struct(
         module_map = module_map,
+        out_map = module_out_map,
         register = register,
         register_hook = register_hook,
         get = module_map.get,
         define_modules = define_modules,
     )
+
