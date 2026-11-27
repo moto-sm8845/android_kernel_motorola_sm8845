@@ -272,12 +272,30 @@ int qtee_shmbridge_driver_init(void)
 	struct qcom_tzmem_pool_config pool_config;
 
 	memset(&pool_config, 0, sizeof(pool_config));
-	if (IS_ENABLED(CONFIG_QCOM_TZMEM_LOW_MEMORY))
+	if (IS_ENABLED(CONFIG_QCOM_TZMEM_LOW_MEMORY)) {
+		/*
+		 * Low-memory targets (the *-tuivm configs): small pool that may still
+		 * grow on demand, and no runtime allocation fallback.
+		 */
 		pool_config.initial_size = SZ_256K - SZ_32K; /* 224K */
-	else
+		pool_config.policy = QCOM_TZMEM_POLICY_ON_DEMAND;
+		pool_config.max_size = SZ_8M;
+	} else if (IS_ENABLED(CONFIG_ARCH_CANOE)) {
+		/*
+		 * canoe (vantage): pin the bridge pool at 224K rather than allowing
+		 * an on-demand pool to grow to SZ_8M. Requests that do not fit are
+		 * still served by qcom_tzmem_area_alloc(), because the LOW_MEMORY
+		 * branch above, which disables that fallback, does not apply here.
+		 */
+		pool_config.initial_size = SZ_256K - SZ_32K; /* 224K */
+		pool_config.policy = QCOM_TZMEM_POLICY_STATIC;
+		pool_config.max_size = pool_config.initial_size;
+	} else {
+		/* Everything else in this tree keeps the upstream on-demand pool. */
 		pool_config.initial_size = SZ_1M;
-	pool_config.policy = QCOM_TZMEM_POLICY_ON_DEMAND;
-	pool_config.max_size = SZ_8M;
+		pool_config.policy = QCOM_TZMEM_POLICY_ON_DEMAND;
+		pool_config.max_size = SZ_8M;
+	}
 	pool_config.is_cached = true;
 
 	shmbridge_pool = qcom_tzmem_pool_new(&pool_config);
