@@ -28,6 +28,7 @@ import argparse
 import os
 import re
 import sys
+import textwrap
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -92,7 +93,10 @@ def kconfig_symbols(trees):
 
 
 def names(symbols):
-    return ", ".join(sorted(symbol[len("CONFIG_"):] for symbol in symbols))
+    """The symbols without their CONFIG_ prefix, wrapped to a block."""
+    return textwrap.fill(
+        ", ".join(sorted(symbol[len("CONFIG_"):] for symbol in symbols)),
+        width=78, initial_indent="    ", subsequent_indent="    ")
 
 
 def check(module_file, dict_name, fragments, mirrors_fully, declared):
@@ -181,11 +185,11 @@ def main():
         for error in errors:
             print("  error: {}".format(error))
         if missing:
-            print("  {} does not carry {}: {}".format(
-                module_file, len(missing), names(missing)))
+            print("  {} does not carry {}:".format(module_file, len(missing)))
+            print(names(missing))
         if skipped and args.verbose:
-            print("  {} without a Kconfig entry here: {}".format(
-                len(skipped), names(skipped)))
+            print("  {} without a Kconfig entry here:".format(len(skipped)))
+            print(names(skipped))
 
     return 1 if failed else 0
 
