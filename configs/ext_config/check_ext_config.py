@@ -4,10 +4,10 @@
 
 kleaf-scripts/targets/canoe.bzl loads moto_perf_config.bzl and
 moto_consolidate_config.bzl from this directory. Neither is published in
-Motorola's kernel tree, so both are hand-written copies of the moto-canoe*.config
-fragments next to them. Nothing in this tree generates the modules or consumes
-the fragments, which means a Motorola merge can change a fragment while the
-kernel silently keeps building with the stale copy.
+Motorola's kernel tree, so both are hand-written copies of the
+moto-canoe*.config fragments next to them. Nothing in this tree generates the
+modules or consumes the fragments, which means a Motorola merge can change a
+fragment while the kernel silently keeps building with the stale copy.
 
 Run this after merging Motorola configs:
 
@@ -17,13 +17,11 @@ It fails when a module and its fragments disagree. It does not rewrite the
 modules: whether a newly merged option should be enabled is a review decision,
 not something a merge should flip on its own.
 
-Two classes of finding:
-
-  errors  a module entry no fragment sets, or a value the fragment changed;
-          and, for modules that mirror a fragment completely, a symbol the
-          fragment sets that the module dropped.
-  notes   fragment symbols the module does not carry, and symbols without a
-          Kconfig entry in this tree (merge_config drops those).
+A module is checked entry by entry against its fragments, so a changed value or
+a dropped symbol is an error. The module that mirrors a fragment completely is
+also checked for coverage. Symbols a fragment sets but the module does not carry
+are always listed. Symbols with no Kconfig entry in the tree are only counted,
+because the config merge drops them; --verbose names them.
 """
 
 import argparse
@@ -45,8 +43,8 @@ MODULES = (
 )
 
 #     "CONFIG_FOO":"y",
-FRAGMENT_LINE = re.compile(r'^\s*"?(CONFIG_[A-Za-z0-9_]+)"?\s*:\s*"([ymn])"')
-KCONFIG_LINE = re.compile(r'^\s*(?:menu)?config\s+([A-Za-z0-9_]+)\s*$')
+FRAGMENT_LINE = re.compile(r'^\s*"?(CONFIG_[A-Za-z0-9_]+)"?\s*:\s*"([^"]*)"')
+KCONFIG_LINE = re.compile(r'^\s*(?:menu)?config\s+([A-Za-z0-9_]+)\b')
 
 
 def read_fragment(path):
@@ -61,39 +59,44 @@ def read_fragment(path):
 
 def read_module(path, name):
     namespace = {}
-    with open(path) as module:
-        exec(compile(module.read(), path, "exec"), namespace)
+    try:
+        with open(path) as module:
+            exec(compile(module.read(), path, "exec"), namespace)
+    except (SyntaxError, NameError) as error:
+        # e.g. a load() the bzl evaluator understands but Python does not
+        sys.exit("{}: not a plain config module ({})".format(path, error))
     if name not in namespace:
-        raise KeyError("{} does not define {}".format(path, name))
+        sys.exit("{} does not define {}".format(path, name))
     return namespace[name]
 
 
-def kconfig_symbols(tree):
-    """Every symbol declared by a Kconfig file below @tree, without CONFIG_."""
+def kconfig_symbols(trees):
+    """Every symbol a Kconfig file below @trees declares (no CONFIG_ prefix)."""
     found = set()
-    for root, dirs, files in os.walk(tree):
-        dirs[:] = [d for d in dirs if d not in (".git", "__pycache__")]
-        for name in files:
-            if not name.startswith("Kconfig"):
-                continue
-            try:
-                with open(os.path.join(root, name), errors="replace") as kconfig:
-                    for line in kconfig:
-                        match = KCONFIG_LINE.match(line)
-                        if match:
-                            found.add(match.group(1))
-            except OSError:
-                continue
+    for tree in trees:
+        for root, dirs, files in os.walk(tree):
+            dirs[:] = [d for d in dirs if d not in (".git", "__pycache__")]
+            for name in files:
+                if not name.startswith("Kconfig"):
+                    continue
+                try:
+                    with open(os.path.join(root, name),
+                              errors="replace") as kconfig:
+                        for line in kconfig:
+                            match = KCONFIG_LINE.match(line)
+                            if match:
+                                found.add(match.group(1))
+                except OSError:
+                    continue
     return found
 
 
-def summarize(symbols):
-    return "{}: {}".format(len(symbols), ", ".join(sorted(symbols)))
+def names(symbols):
+    return ", ".join(sorted(symbol[len("CONFIG_"):] for symbol in symbols))
 
 
 def check(module_file, dict_name, fragments, mirrors_fully, declared):
-    errors = []
-    notes = []
+    errors = []  # (symbol or None, message)
 
     module_path = os.path.join(HERE, module_file)
     actual = read_module(module_path, dict_name)
@@ -102,43 +105,42 @@ def check(module_file, dict_name, fragments, mirrors_fully, declared):
     for fragment in fragments:
         fragment_path = os.path.join(HERE, fragment)
         if not os.path.exists(fragment_path):
-            errors.append("{} is missing".format(fragment))
+            errors.append((None, "{} is missing".format(fragment)))
             continue
         for symbol, value in read_fragment(fragment_path).items():
             if symbol in expected and expected[symbol] != value:
-                errors.append("{} is set to both {} and {} by the fragments".format(
-                    symbol, expected[symbol], value))
+                errors.append((symbol,
+                               "the fragments set {} to both {} and {} "
+                               "(see {})".format(symbol, expected[symbol],
+                                                 value, fragment)))
             expected[symbol] = value
 
     for symbol, value in sorted(actual.items()):
         if symbol not in expected:
-            errors.append("{} sets {}, which no fragment sets".format(
-                module_file, symbol))
+            errors.append((symbol, "{} sets {}, which no fragment sets".format(
+                module_file, symbol)))
         elif expected[symbol] != value:
-            errors.append("{} sets {}={}, the fragments say {}".format(
-                module_file, symbol, value, expected[symbol]))
+            errors.append((symbol, "{} sets {}={}, the fragments say {}".format(
+                module_file, symbol, value, expected[symbol])))
 
     if mirrors_fully:
         for symbol, value in sorted(expected.items()):
             if symbol not in actual and symbol[7:] in declared:
-                errors.append("the fragments set {}={}, {} misses it".format(
-                    symbol, value, module_file))
+                errors.append((symbol,
+                               "the fragments set {}={}, {} misses it".format(
+                                   symbol, value, module_file)))
 
-    not_carried_with_kconfig = {
+    # Symbols the errors already name are not repeated in the listings below.
+    reported = {symbol for symbol, _ in errors if symbol}
+
+    not_carried = {
         symbol for symbol in expected
         if symbol not in actual and symbol[7:] in declared
     }
-    if not_carried_with_kconfig:
-        notes.append("fragment symbols not carried by {}: {}".format(
-            module_file, summarize(not_carried_with_kconfig)))
-    without_kconfig = {
-        symbol for symbol in expected if symbol[7:] not in declared
-    }
-    if without_kconfig:
-        notes.append("fragment symbols without a Kconfig entry, dropped by the "
-                     "config merge: {}".format(summarize(without_kconfig)))
+    inert = {symbol for symbol in expected
+             if symbol[7:] not in declared and symbol not in reported}
 
-    return errors, notes
+    return [message for _, message in errors], not_carried - reported, inert
 
 
 def main():
@@ -147,25 +149,43 @@ def main():
         "--tree",
         default=os.path.normpath(os.path.join(HERE, "..", "..")),
         help="kernel tree to scan for Kconfig files (default: %(default)s)")
+    parser.add_argument(
+        "--verbose", action="store_true",
+        help="also name the symbols that have no Kconfig entry")
     args = parser.parse_args()
 
-    declared = kconfig_symbols(args.tree)
+    # Symbols a fragment sets can be declared by the common kernel instead.
+    trees = [args.tree]
+    common = os.path.normpath(os.path.join(args.tree, "..", "common"))
+    if os.path.isdir(common):
+        trees.append(common)
+
+    declared = kconfig_symbols(trees)
     if not declared:
-        print("no Kconfig files found under {}".format(args.tree),
+        print("no Kconfig files found under {}".format(", ".join(trees)),
               file=sys.stderr)
         return 2
 
-    failed = False
-    for module_file, dict_name, fragments, mirrors_fully in MODULES:
-        errors, notes = check(module_file, dict_name, fragments,
-                              mirrors_fully, declared)
-        print("{}: {}".format(module_file,
-                              "out of sync" if errors else "in sync"))
+    results = [(module_file, check(module_file, dict_name, fragments,
+                                   mirrors_fully, declared))
+               for module_file, dict_name, fragments, mirrors_fully in MODULES]
+
+    failed = any(errors for _, (errors, _, _) in results)
+    fragments = {fragment for _, _, files, _ in MODULES for fragment in files}
+
+    print("ext_config: {} ({} modules, {} fragments)".format(
+        "out of sync" if failed else "in sync", len(MODULES),
+        len(fragments)))
+
+    for module_file, (errors, missing, skipped) in results:
         for error in errors:
             print("  error: {}".format(error))
-        for note in notes:
-            print("  note: {}".format(note))
-        failed = failed or bool(errors)
+        if missing:
+            print("  {} does not carry {}: {}".format(
+                module_file, len(missing), names(missing)))
+        if skipped and args.verbose:
+            print("  {} without a Kconfig entry here: {}".format(
+                len(skipped), names(skipped)))
 
     return 1 if failed else 0
 
