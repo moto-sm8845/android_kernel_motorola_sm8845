@@ -1,4 +1,11 @@
-# Generated from configs/ext_config/moto-canoe.config.
+# Hand-maintained, not generated: nothing in this tree turns the .config
+# fragments in this directory into .bzl modules, and the modules are what
+# kleaf-scripts/targets/canoe.bzl actually loads. After merging Motorola
+# configs, check this file against its fragment with
+#
+#     configs/ext_config/check_ext_config.py
+#
+# Mirrors configs/ext_config/moto-canoe.config.
 moto_consolidate_config = {
     "CONFIG_MMI_DEVICE_DTBS": "y",
     "CONFIG_HYBRIDSWAP_ZRAM": "m",
