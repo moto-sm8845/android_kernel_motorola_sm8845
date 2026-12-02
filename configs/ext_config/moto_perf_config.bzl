@@ -5,10 +5,26 @@
 #
 #     configs/ext_config/check_ext_config.py
 #
-# The entries below are the ones moto-canoe-vantage.config sets that have a
-# Kconfig entry here (moto-canoe-perf.config is comment-only). VANTAGE_DTB
-# depends on MMI_DEVICE_DTBS, so both are needed for CONFIG_VANTAGE_DTB to stay
-# enabled.
+# The entries below are the ones moto-canoe-vantage.config and
+# moto-canoe-avr.config set that have a Kconfig entry here
+# (moto-canoe-perf.config is comment-only). Both DTB symbols depend on
+# MMI_DEVICE_DTBS, so all three are needed for CONFIG_VANTAGE_DTB and
+# CONFIG_AVR_DTB to stay enabled. One canoe_perf build serves every sm8845
+# product, so this module is a union and not a per-device choice; both symbols
+# have to be set for either device to build at all:
+#
+#  - sm8845-devicetrees/qcom/Makefile adds alor-vantage-base.dtb and the
+#    alor-vantage-*-overlay.dtbo files for CONFIG_VANTAGE_DTB, and
+#    alor-avr-base.dtb plus alor-avr-evb-overlay.dtbo for CONFIG_AVR_DTB, so
+#    the one build carries both products' trees. Which of them a device boots
+#    is not a kernel decision: avr and vantage each narrow the dtb and dtbo
+#    images they pack with TARGET_MERGE_DTBS_WILDCARD /
+#    TARGET_MERGE_DTBOS_WILDCARD, and the bootloader matches what it is given
+#    by platform id.
+#
+#  - Both symbols also guard the same single-MPSS-region assignment in
+#    drivers/remoteproc/qcom_q6v5_pas.c, so dropping either one would give the
+#    other device's modem two MPSS regions.
 #
 # The rest of moto-canoe-vantage.config is not carried over: that fragment also
 # lists camera/capsense/charger features whose Kconfig symbols
@@ -19,4 +35,5 @@
 moto_perf_config = {
     "CONFIG_MMI_DEVICE_DTBS": "y",
     "CONFIG_VANTAGE_DTB": "y",
+    "CONFIG_AVR_DTB": "y",
 }

@@ -40,7 +40,7 @@ MODULES = (
     # needs, so it is checked value-by-value instead of for coverage.
     ("moto_perf_config.bzl", "moto_perf_config",
      ("moto-canoe.config", "moto-canoe-perf.config",
-      "moto-canoe-vantage.config"), False),
+      "moto-canoe-vantage.config", "moto-canoe-avr.config"), False),
 )
 
 #     "CONFIG_FOO":"y",
