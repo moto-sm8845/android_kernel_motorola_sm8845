@@ -51,8 +51,7 @@
 #define BC_WLS_FW_UPDATE_STATUS_RESP	0x42
 #define BC_WLS_FW_PUSH_BUF_RESP		0x43
 #define BC_WLS_FW_GET_VERSION		0x44
-//update the shutdown to 0x22 per qualcomm suggestion to consist with soccp
-#define BC_SHUTDOWN_NOTIFY		0x22
+#define BC_SHUTDOWN_NOTIFY		0x47
 #define BC_CHG_CTRL_LIMIT_EN		0x48
 #define BC_HBOOST_VMAX_CLAMP_NOTIFY	0x79
 #define BC_GENERIC_NOTIFY		0x80
@@ -69,7 +68,7 @@
 #define CPS_WLS_FW_BUF_SIZE		256
 #define DEFAULT_RESTRICT_FCC_UA		1000000
 
-static bool wls_fw_updating = false;
+static atomic_t wls_fw_updating = ATOMIC_INIT(0);
 
 enum usb_connector_type {
 	USB_CONNECTOR_TYPE_TYPEC,
@@ -572,7 +571,7 @@ static int write_property_id(struct battery_chg_dev *bcdev,
 {
 	struct battery_charger_req_msg req_msg = { { 0 } };
 
-	if (wls_fw_updating) {
+	if (atomic_read(&wls_fw_updating)) {
 		pr_debug("wireless doing fw update, refuse to  write_property_id");
 		return -ETIMEDOUT;
 	}
@@ -596,7 +595,7 @@ static int read_property_id(struct battery_chg_dev *bcdev,
 {
 	struct battery_charger_req_msg req_msg = { { 0 } };
 
-	if (wls_fw_updating && prop_id != USB_ADAP_TYPE) {
+	if (atomic_read(&wls_fw_updating) && prop_id != USB_ADAP_TYPE) {
 		pr_debug("wireless doing fw update, refuse to  read_property_id");
 		return -ETIMEDOUT;
 	}
@@ -2188,7 +2187,7 @@ static int wireless_fw_update(struct battery_chg_dev *bcdev, bool force)
 		goto release_fw;
 	}
 
-	wls_fw_updating = true;
+	atomic_set(&wls_fw_updating, 1);
 	version = wireless_fw_version_get(bcdev, fw->data, force);
 
 	pr_err("FW size: %zu version: %#x\n", fw->size, version);
@@ -2234,7 +2233,7 @@ release_fw:
 	release_firmware(fw);
 out:
 	pm_relax(bcdev->dev);
-	wls_fw_updating = false;
+	atomic_set(&wls_fw_updating, 0);
 
 	return rc;
 }
@@ -2370,12 +2369,14 @@ static ssize_t wireless_fw_force_update_store(const struct class *c,
 	if (kstrtobool(buf, &val) || !val)
 		return -EINVAL;
 
-	if (wls_fw_updating)
+	if (atomic_cmpxchg(&wls_fw_updating, 0, 1))
 		return -EBUSY;
 
 	rc = wireless_fw_update(bcdev, true);
-	if (rc < 0)
+	if (rc < 0) {
+		atomic_set(&wls_fw_updating, 0);
 		return rc;
+	}
 
 	return count;
 }
@@ -2393,7 +2394,7 @@ static ssize_t wireless_fw_update_store(const struct class *c,
 	if (kstrtobool(buf, &val) || !val)
 		return -EINVAL;
 
-	if (wls_fw_updating)
+	if (atomic_cmpxchg(&wls_fw_updating, 0, 1))
 		return -EBUSY;
 
 	do{
@@ -2403,8 +2404,10 @@ static ssize_t wireless_fw_update_store(const struct class *c,
 		retry--;
 	} while(retry);
 
-	if (rc < 0)
+	if (rc < 0) {
+		atomic_set(&wls_fw_updating, 0);
 		return rc;
+	}
 
 	return count;
 }
@@ -3445,7 +3448,7 @@ static void battery_chg_remove(struct platform_device *pdev)
 	bcdev->initialized = false;
 	up_write(&bcdev->state_sem);
 
-	cancel_delayed_work(&bcdev->panel_register_work);
+	cancel_delayed_work_sync(&bcdev->panel_register_work);
 	for (i = 0; i < BC_NOTIFY_PANEL_MAX; i++) {
 		if (!bcdev->notifier_cookie[i])
 			continue;
