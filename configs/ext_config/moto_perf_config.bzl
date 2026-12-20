@@ -56,10 +56,13 @@
 # MMI_PHONE_CASE_SUPPORT, MSC_BQ_PIN_SHORT_PANIC, WONDER_SUPPORT,
 # WLC_OVERHEAT_PROTECT) do not exist in this tree, so they are skipped by the
 # checker and would be dropped by the config merge anyway.
+# Both the avr and vantage stock fragments set QTI_PAGE_COMPRESSION_ENGINE to
+# n, but canoe_perf_config.bzl enables it as m, so override it here.
 moto_perf_config = {
     "CONFIG_MMI_DEVICE_DTBS": "y",
     "CONFIG_VANTAGE_DTB": "y",
     "CONFIG_AVR_DTB": "y",
+    "CONFIG_QTI_PAGE_COMPRESSION_ENGINE": "n",
     "CONFIG_MOTO_MUTEX_INHERIT": "y",
     "CONFIG_MOTO_RWSEM_INHERIT": "y",
     "CONFIG_MOTO_FUTEX_INHERIT": "y",
