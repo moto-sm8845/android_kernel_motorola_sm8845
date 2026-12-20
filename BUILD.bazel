@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0
 
+load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
 load(":kleaf-scripts/msm_kernel_extensions.bzl", "define_top_level_rules")
 load("//build/kernel/kleaf:hermetic_tools.bzl", "hermetic_genrule")
 load("//build/kernel/kleaf:kernel.bzl", "ddk_headers", "ddk_uapi_headers")
@@ -60,6 +61,20 @@ load(":kleaf-scripts/targets/vienna_le.bzl", "define_vienna_le")
 load(":kleaf-scripts/targets/waipio.bzl", "define_waipio")
 
 exports_files(["android/abi_gki_aarch64_qcom"])
+
+# One checkout serves both avr and vantage, but their stock touchscreen
+# modules are compiled with different feature flags.  avr sets this flag from
+# its BoardConfig; vantage leaves the default so it keeps the stock baseline.
+string_flag(
+    name = "avr_touchscreen",
+    build_setting_default = "false",
+)
+
+config_setting(
+    name = "avr_touchscreen_enabled",
+    flag_values = {":avr_touchscreen": "true"},
+    visibility = ["//visibility:public"],
+)
 
 define_top_level_rules()
 
