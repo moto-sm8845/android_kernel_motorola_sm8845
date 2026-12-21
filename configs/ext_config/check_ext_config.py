@@ -39,22 +39,22 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MODULES = (
     ("moto_consolidate_config.bzl", "moto_consolidate_config",
      ("moto-canoe.config",), True),
-    # moto_perf_config.bzl deliberately carries only what the DTB selection
-    # needs, so it is checked value-by-value instead of for coverage.
+    # moto_perf_config carries the shared perf overrides; vantage-only symbols
+    # live in moto_perf_vantage_config and are checked against the vantage
+    # fragment below.
     ("moto_perf_config.bzl", "moto_perf_config",
      ("moto-canoe.config", "moto-canoe-perf.config",
       "moto-canoe-vantage.config", "moto-canoe-avr.config"), False),
+    ("moto_perf_config.bzl", "moto_perf_vantage_config",
+     ("moto-canoe-vantage.config",), False),
 )
 
-# (module file, symbol) pairs a module carries on purpose while no fragment
-# sets them. moto_perf_config.bzl is the union one canoe_perf build serves to
-# both products, and Motorola's moto_sched/Android.mk leaves
-# MOTO_FUTEX_INHERIT commented out, so nothing else enables the futex owner
-# boost that the perf build ships with mutex and rwsem inheritance. The pair
-# only covers the symbol while no fragment sets it: once a fragment does, the
-# module's value is checked against it like any other.
+# (module file, symbol) pairs a module carries on purpose while its mirrored
+# fragment does not set them. Consolidate builds include the vantage and avr
+# DTB symbols so canoe_consolidate_dtb_build can produce both products' trees.
 MODULE_ONLY = {
-    ("moto_perf_config.bzl", "CONFIG_MOTO_FUTEX_INHERIT"),
+    ("moto_consolidate_config.bzl", "CONFIG_VANTAGE_DTB"),
+    ("moto_consolidate_config.bzl", "CONFIG_AVR_DTB"),
 }
 
 #     "CONFIG_FOO":"y",
@@ -174,11 +174,15 @@ def main():
         help="also name the symbols that have no Kconfig entry")
     args = parser.parse_args()
 
-    # Symbols a fragment sets can be declared by the common kernel instead.
+    # Symbols a fragment sets can be declared by the common kernel or the
+    # external modules repo instead.
     trees = [args.tree]
-    common = os.path.normpath(os.path.join(args.tree, "..", "common"))
+    common = os.path.normpath(os.path.join(args.tree, "..", "..", "..", "common"))
     if os.path.isdir(common):
         trees.append(common)
+    modules = os.path.normpath(os.path.join(args.tree, "..", "sm8845-modules"))
+    if os.path.isdir(modules):
+        trees.append(modules)
 
     declared = kconfig_symbols(trees)
     if not declared:
@@ -186,9 +190,11 @@ def main():
               file=sys.stderr)
         return 2
 
-    results = [(module_file, check(module_file, dict_name, fragments,
-                                   mirrors_fully, declared))
+    results = [("{}:{}".format(module_file, dict_name),
+                check(module_file, dict_name, fragments,
+                      mirrors_fully, declared))
                for module_file, dict_name, fragments, mirrors_fully in MODULES]
+
 
     failed = any(errors for _, (errors, _, _) in results)
     fragments = {fragment for _, _, files, _ in MODULES for fragment in files}

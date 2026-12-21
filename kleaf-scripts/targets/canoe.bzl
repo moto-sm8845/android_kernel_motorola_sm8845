@@ -1,11 +1,12 @@
-load("//build/kernel/kleaf:kernel.bzl", "kernel_abi", "kernel_module_group")
+load("//build/kernel/kleaf:kernel.bzl", "ddk_headers", "kernel_abi", "kernel_module_group")
 load(":configs/canoe_consolidate.bzl", "canoe_consolidate_config")
 load(":configs/canoe_perf.bzl", "canoe_perf_config")
 load(":configs/canoe_tuivm.bzl", "canoe_tuivm_config")
 load(":configs/canoe_tuivm_debug.bzl", "canoe_tuivm_debug_config")
-load(":configs/ext_config/moto_perf_config.bzl", "moto_perf_config")
+load(":configs/ext_config/moto_perf_config.bzl", "moto_perf_config", "moto_perf_vantage_config")
 load(":configs/ext_config/moto_consolidate_config.bzl", "moto_consolidate_config")
 load(":kleaf-scripts/android_build.bzl", "define_typical_android_build")
+load(":kleaf-scripts/defconfig_fragment.bzl", "define_defconfig_fragment")
 load(":kleaf-scripts/image_opts.bzl", "boot_image_opts")
 load(":kleaf-scripts/vm_build.bzl", "define_typical_vm_build")
 load(":target_variants.bzl", "la_variants")
@@ -56,6 +57,17 @@ def define_canoe():
     build_perf_config = canoe_perf_config | moto_perf_config
     build_consolidate_config = canoe_consolidate_config | moto_consolidate_config
 
+    define_defconfig_fragment(
+        name = "canoe_perf_vantage_defconfig",
+        out = "canoe_perf_vantage.config",
+        config = moto_perf_vantage_config,
+    )
+
+    ddk_headers(
+        name = "canoe_perf_vantage_config_info",
+        defconfigs = [":canoe_perf_vantage_defconfig"],
+    )
+
     define_typical_android_build(
         name = "canoe",
         consolidate_config = build_consolidate_config,
@@ -67,8 +79,17 @@ def define_canoe():
         },
         perf_kwargs = {
             "config_path": "configs/canoe_perf.bzl",
+            "extra_defconfig_fragments": select({
+                ":moto_product_vantage": [":canoe_perf_vantage_defconfig"],
+                "//conditions:default": [],
+            }),
+            "extra_ddk_config_deps": select({
+                ":moto_product_vantage": [":canoe_perf_vantage_config_info"],
+                "//conditions:default": [],
+            }),
         },
     )
+
 
     kernel_abi(
         name = "canoe_perf_abi",

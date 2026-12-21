@@ -6,9 +6,19 @@ load(":soc_repo_path.bzl", "SOC_MODULES_REPO_PATH")
 _TECHPACK_UAPI_HEADERS = {
     # Audio consumers include these headers without the audio/ prefix.
     "audio": ("audio-kernel:audio_uapi_headers", "include/uapi/audio"),
+    # camera-kernel UAPI headers contain Motorola #ifdef CONFIG_MOT_* guards
+    # rejected by headers_install.sh; omit from sanitized UAPI export.
     "display": ("display-drivers:uapi_headers", "include/uapi"),
+    "dsp": ("dsp-kernel:frpc_uapi_headers", "include/uapi"),
+    "eva": ("eva-kernel:uapi_headers", "include/uapi/eva"),
     "ipa": ("dataipa:ipa_uapi_headers", "include/uapi"),
+    "kgsl": ("graphics-kernel:kgsl_uapi_headers", "include/uapi"),
+    "rmnet_mem": ("datarmnet-ext/mem:rmnet_mem_uapi_headers", "include/uapi"),
     "smmu_proxy": ("securemsm-kernel:smmu_proxy_uapi_headers", "include/uapi"),
+    "spu": ("spu-kernel:spu_uapi_headers", "include/uapi"),
+    "sync_fence": ("mm-drivers/sync_fence:sync_fence_uapi_headers", "include/uapi"),
+    "touch": ("touch-drivers:uapi_headers", "include/uapi"),
+    "video": ("video-driver:uapi_headers", "include/uapi/vidc"),
 }
 
 def define_techpack_uapi_headers(stem, kernel_build):

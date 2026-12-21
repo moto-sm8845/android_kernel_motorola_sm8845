@@ -53,7 +53,7 @@ def define_techpack_modules(target, msm_target, variant):
         "//{}/qcom/opensource/dataipa:{}_ipanetm".format(SOC_MODULES_REPO_PATH, target),
         "//{}/qcom/opensource/data-kernel/drivers/smem-mailbox:{}_smem_mailbox".format(SOC_MODULES_REPO_PATH, target),
         "//{}/qcom/opensource/graphics-kernel:{}_msm_kgsl".format(SOC_MODULES_REPO_PATH, target),
-        "//{}/qcom/opensource/video-driver:{}_video_modules".format(SOC_MODULES_REPO_PATH, target),
+        "//{}/qcom/opensource/video-driver:{}_msm_video".format(SOC_MODULES_REPO_PATH, target),
         "//{}/qcom/opensource/display-drivers:{}_msm_drm".format(SOC_MODULES_REPO_PATH, target),
         "//{}/qcom/opensource/wlan/qcacld-3.0:{}_qca_cld_peach-v2".format(SOC_MODULES_REPO_PATH, target),
         "//{}/qcom/opensource/wlan/qcacld-3.0:{}_qca_cld_kiwi-v2".format(SOC_MODULES_REPO_PATH, target),
@@ -66,41 +66,48 @@ def define_techpack_modules(target, msm_target, variant):
         "//{}/qcom/opensource/wlan/platform:{}_cnss_utils".format(SOC_MODULES_REPO_PATH, target),
         "//{}/qcom/opensource/wlan/platform:{}_wlan_firmware_service".format(SOC_MODULES_REPO_PATH, target),
         "//{}/nxp/opensource/driver:{}_nxp-nci".format(SOC_MODULES_REPO_PATH, target),
+    ]
 
+    if msm_target == "canoe":
         # Motorola DDK modules. Nothing else builds these: motorola's own
         # copy_to_dist_dir() targets (moto_ddk_module) hardcode
         # out/target/product/<target>/dlkm/lib/modules and no dist target runs
         # them, so kernel.mk never found their .ko in $(KERNEL_OUT). Package the
         # ddk_module targets here instead; pkg_files flattens their output into
         # the same dist as the techpack modules above.
-        "//{}/motorola/drivers/input/misc/anc_fps_mmi:{}_anc_fps_mmi".format(SOC_MODULES_REPO_PATH, target),
-        "//{}/motorola/drivers/misc/sarsensor/awinic/aw963xx:{}_awinic_sar".format(SOC_MODULES_REPO_PATH, target),
-        "//{}/motorola/drivers/power/bm_adsp_ulog:{}_bm_adsp_ulog".format(SOC_MODULES_REPO_PATH, target),
-        "//{}/motorola/drivers/regulator/cam_aw37004:{}_cam_aw37004".format(SOC_MODULES_REPO_PATH, target),
-        "//{}/motorola/drivers/input/misc/goodix_fod_mmi:{}_goodix_fod_mmi".format(SOC_MODULES_REPO_PATH, target),
-        "//{}/motorola/drivers/input/touchscreen/goodix_thp:{}_goodix_brl_thp".format(SOC_MODULES_REPO_PATH, target),
-        "//{}/motorola/drivers/misc/hall:{}_hall_phone_case".format(SOC_MODULES_REPO_PATH, target),
-        "//{}/motorola/drivers/mmi_annotate:{}_mmi_annotate".format(SOC_MODULES_REPO_PATH, target),
-        "//{}/motorola/drivers/power/mmi_glink_charger:{}_mmi_glink_charger".format(SOC_MODULES_REPO_PATH, target),
-        "//{}/motorola/drivers/power/qpnp_adaptive_charge:{}_qpnp_adaptive_charge".format(SOC_MODULES_REPO_PATH, target),
-        "//{}/motorola/drivers/power/qti_glink_charger_v2:{}_qti_glink_charger_v2".format(SOC_MODULES_REPO_PATH, target),
-        "//{}/motorola/drivers/mmi_info:{}_mmi_info".format(SOC_MODULES_REPO_PATH, target),
-        "//{}/motorola/drivers/mmi_relay:{}_mmi_relay".format(SOC_MODULES_REPO_PATH, target),
-        "//{}/motorola/drivers/misc/mmi_sys_temp:{}_mmi_sys_temp".format(SOC_MODULES_REPO_PATH, target),
-        "//{}/motorola/drivers/moto_binder:{}_moto_binder".format(SOC_MODULES_REPO_PATH, target),
-        "//{}/motorola/drivers/moto_f_usbnet:{}_moto_f_usbnet".format(SOC_MODULES_REPO_PATH, target),
-        "//{}/motorola/drivers/moto_mmap_fault:{}_moto_mmap_fault".format(SOC_MODULES_REPO_PATH, target),
-        "//{}/motorola/drivers/moto_reboot_reason:{}_moto_reboot_reason".format(SOC_MODULES_REPO_PATH, target),
-        "//{}/motorola/drivers/moto_sched:{}_moto_sched".format(SOC_MODULES_REPO_PATH, target),
-        "//{}/motorola/drivers/moto_swap5:{}_moto_swap5".format(SOC_MODULES_REPO_PATH, target),
-        "//{}/motorola/drivers/moto_thread_vh:{}_moto_thread_vh".format(SOC_MODULES_REPO_PATH, target),
-        "//{}/motorola/drivers/sensors:{}_sensors_class".format(SOC_MODULES_REPO_PATH, target),
-        "//{}/motorola/drivers/misc/sarsensor/semtech/sx937x:{}_sx937x_sar".format(SOC_MODULES_REPO_PATH, target),
-        "//{}/motorola/drivers/input/touchscreen/touchscreen_mmi:{}_touchscreen_mmi".format(SOC_MODULES_REPO_PATH, target),
-        "//{}/motorola/drivers/misc/utag:{}_utags".format(SOC_MODULES_REPO_PATH, target),
-        "//{}/motorola/drivers/watchdogtest:{}_watchdogtest".format(SOC_MODULES_REPO_PATH, target),
-        "//{}/motorola/drivers/wonder:{}_wonder".format(SOC_MODULES_REPO_PATH, target),
-    ]
+        techpack_targets.extend([
+            "//{}/motorola/drivers/ese/st54spi_gpio:{}_st54spi_gpio".format(SOC_MODULES_REPO_PATH, target),
+            "//{}/motorola/drivers/input/misc/anc_fps_mmi:{}_anc_fps_mmi".format(SOC_MODULES_REPO_PATH, target),
+            "//{}/motorola/drivers/input/misc/goodix_fod_mmi:{}_goodix_fod_mmi".format(SOC_MODULES_REPO_PATH, target),
+            "//{}/motorola/drivers/input/touchscreen/goodix_thp:{}_goodix_brl_thp".format(SOC_MODULES_REPO_PATH, target),
+            "//{}/motorola/drivers/input/touchscreen/touchscreen_mmi:{}_touchscreen_mmi".format(SOC_MODULES_REPO_PATH, target),
+            "//{}/motorola/drivers/misc/hall:{}_hall_phone_case".format(SOC_MODULES_REPO_PATH, target),
+            "//{}/motorola/drivers/misc/mmi_sys_temp:{}_mmi_sys_temp".format(SOC_MODULES_REPO_PATH, target),
+            "//{}/motorola/drivers/misc/sarsensor/awinic/aw963xx:{}_awinic_sar".format(SOC_MODULES_REPO_PATH, target),
+            "//{}/motorola/drivers/misc/sarsensor/semtech/sx937x:{}_sx937x_sar".format(SOC_MODULES_REPO_PATH, target),
+            "//{}/motorola/drivers/misc/utag:{}_utags".format(SOC_MODULES_REPO_PATH, target),
+            "//{}/motorola/drivers/mmi_annotate:{}_mmi_annotate".format(SOC_MODULES_REPO_PATH, target),
+            "//{}/motorola/drivers/mmi_info:{}_mmi_info".format(SOC_MODULES_REPO_PATH, target),
+            "//{}/motorola/drivers/mmi_relay:{}_mmi_relay".format(SOC_MODULES_REPO_PATH, target),
+            "//{}/motorola/drivers/moto_binder:{}_moto_binder".format(SOC_MODULES_REPO_PATH, target),
+            "//{}/motorola/drivers/moto_f_usbnet:{}_moto_f_usbnet".format(SOC_MODULES_REPO_PATH, target),
+            "//{}/motorola/drivers/moto_mmap_fault:{}_moto_mmap_fault".format(SOC_MODULES_REPO_PATH, target),
+            "//{}/motorola/drivers/moto_reboot_reason:{}_moto_reboot_reason".format(SOC_MODULES_REPO_PATH, target),
+            "//{}/motorola/drivers/moto_sched:{}_moto_sched".format(SOC_MODULES_REPO_PATH, target),
+            "//{}/motorola/drivers/moto_swap5:{}_moto_swap5".format(SOC_MODULES_REPO_PATH, target),
+            "//{}/motorola/drivers/moto_thread_vh:{}_moto_thread_vh".format(SOC_MODULES_REPO_PATH, target),
+            "//{}/motorola/drivers/moto_uimem:{}_moto_uimem".format(SOC_MODULES_REPO_PATH, target),
+            "//{}/motorola/drivers/nfc/st21nfc:{}_st21nfc".format(SOC_MODULES_REPO_PATH, target),
+            "//{}/motorola/drivers/power/bm_adsp_ulog:{}_bm_adsp_ulog".format(SOC_MODULES_REPO_PATH, target),
+            "//{}/motorola/drivers/power/mmi_glink_charger:{}_mmi_glink_charger".format(SOC_MODULES_REPO_PATH, target),
+            "//{}/motorola/drivers/power/qpnp_adaptive_charge:{}_qpnp_adaptive_charge".format(SOC_MODULES_REPO_PATH, target),
+            "//{}/motorola/drivers/power/qti_glink_charger_v2:{}_qti_glink_charger_v2".format(SOC_MODULES_REPO_PATH, target),
+            "//{}/motorola/drivers/regulator/cam_aw37004:{}_cam_aw37004".format(SOC_MODULES_REPO_PATH, target),
+            "//{}/motorola/drivers/sensors:{}_sensors_class".format(SOC_MODULES_REPO_PATH, target),
+            "//{}/motorola/drivers/watchdogtest:{}_watchdogtest".format(SOC_MODULES_REPO_PATH, target),
+            "//{}/motorola/drivers/wonder:{}_wonder".format(SOC_MODULES_REPO_PATH, target),
+        ])
+
 
     # 1. Define how files are packaged (permissions + flattening)
     pkg_files(

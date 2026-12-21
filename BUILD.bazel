@@ -76,6 +76,25 @@ config_setting(
     visibility = ["//visibility:public"],
 )
 
+string_flag(
+    name = "moto_product",
+    build_setting_default = "vantage",
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "moto_product_vantage",
+    flag_values = {":moto_product": "vantage"},
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "moto_product_avr",
+    flag_values = {":moto_product": "avr"},
+    visibility = ["//visibility:public"],
+)
+
+
 define_top_level_rules()
 
 define_common_android_rules()

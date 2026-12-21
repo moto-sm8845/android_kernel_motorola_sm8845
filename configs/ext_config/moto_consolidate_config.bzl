@@ -8,7 +8,10 @@
 # Mirrors configs/ext_config/moto-canoe.config.
 moto_consolidate_config = {
     "CONFIG_MMI_DEVICE_DTBS": "y",
+    "CONFIG_VANTAGE_DTB": "y",
+    "CONFIG_AVR_DTB": "y",
     "CONFIG_HYBRIDSWAP_ZRAM": "m",
+
     "CONFIG_HYBRIDSWAP": "y",
     "CONFIG_HYBRIDSWAP_SWAPD": "y",
     "CONFIG_HYBRIDSWAP_CORE": "y",

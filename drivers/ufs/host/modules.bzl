@@ -7,7 +7,6 @@ def register_modules(registry):
             # do not sort
             "drivers/ufs/host/ufs-qcom.h",
             "drivers/ufs/host/ufshcd-crypto-qti.c",
-            "drivers/ufs/host/vendor/ufs_hid_jedec.c",
             "drivers/ufs/host/vendor/ufs_hid_jedec.h",
         ],
         conditional_srcs = {
