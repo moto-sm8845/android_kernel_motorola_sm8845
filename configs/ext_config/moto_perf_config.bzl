@@ -64,6 +64,7 @@ moto_perf_config = {
     "CONFIG_MOTO_MUTEX_INHERIT": "y",
     "CONFIG_MOTO_RWSEM_INHERIT": "y",
     "CONFIG_MOTO_ENABLE_MDPF": "y",
+    "CONFIG_MOTO_SWAP_KERNEL_FLAG": "y",
     "CONFIG_SCHED_MOTO_UNFAIR": "m",
 }
 

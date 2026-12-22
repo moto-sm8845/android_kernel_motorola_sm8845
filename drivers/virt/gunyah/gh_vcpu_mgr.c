@@ -237,7 +237,8 @@ static void gh_cleanup_proxy_vcpu(struct gh_proxy_vcpu *vcpu, struct gh_proxy_vm
 {
 	lockdep_assert_held_write(&gh_vm_rwsem);
 
-	if (is_alor)
+	if (is_alor && vcpu->vm->id < MAX_VMID &&
+			vcpu->idx < CONFIG_NR_CPUS)
 		vcpu_is_affined[vcpu->vm->id][vcpu->idx] = false;
 	wakeup_source_unregister(vcpu->ws);
 	xa_erase(&vm->vcpus, vcpu->idx);
@@ -377,7 +378,7 @@ static void set_vcpu_affinity(u16 vmid, u32 vcpu_id)
 {
 	struct cpumask vcpu_mask= { CPU_BITS_NONE };
 
-	if (vcpu_id >= CONFIG_NR_CPUS)
+	if (vmid >= MAX_VMID || vcpu_id >= CONFIG_NR_CPUS)
 		return;
 
 	/* already affined, nothing to do */
@@ -396,11 +397,12 @@ static void android_rvh_gh_before_vcpu_run(void *unused, u16 vmid, u32 vcpu_id)
 	struct gh_proxy_vcpu *vcpu;
 	struct gh_proxy_vm *vm;
 
-	if (vmid > QCOM_SCM_MAX_MANAGED_VMID) {
-		if (is_alor)
-			set_vcpu_affinity(vmid, vcpu_id);
+	/* WA to set the affinity for each QTVM vCPU threads */
+	if (is_alor)
+		set_vcpu_affinity(vmid, vcpu_id);
+
+	if (vmid > QCOM_SCM_MAX_MANAGED_VMID)
 		return;
-	}
 
 	/*
 	 * No need to release rwsem in this function, as
@@ -416,10 +418,6 @@ static void android_rvh_gh_before_vcpu_run(void *unused, u16 vmid, u32 vcpu_id)
 	vcpu = xa_load(&vm->vcpus, vcpu_id);
 	if (!vcpu)
 		return;
-
-	/* WA to set the affinity for each QTVM vCPU threads */
-	if (is_alor)
-		set_vcpu_affinity(vmid, vcpu_id);
 
 	/* Call into Gunyah to run vcpu. */
 	__pm_stay_awake(vcpu->ws);
@@ -641,7 +639,8 @@ static void android_rvh_gh_before_vcpu_release(void *unused, u16 vmid,
 
 	if (!is_vm_supports_proxy(vmid)) {
 		pr_debug("VM %d is not managed by Gunyah vCPU manager vendor module\n", vmid);
-		if (is_alor)
+		if (is_alor && vmid < MAX_VMID && vcpu_id >= 0 &&
+				vcpu_id < CONFIG_NR_CPUS)
 			vcpu_is_affined[vmid][vcpu_id] = false;
 		return;
 	}
@@ -658,7 +657,8 @@ static void android_rvh_gh_before_vcpu_release(void *unused, u16 vmid,
 	if (!proxy_vcpu)
 		goto unlock;
 
-	if (is_alor)
+	if (is_alor && vmid < MAX_VMID && vcpu_id >= 0 &&
+			vcpu_id < CONFIG_NR_CPUS)
 		vcpu_is_affined[vmid][vcpu_id] = false;
 
 	/* Do not need to create kthread if VM is shutdown */
@@ -740,7 +740,8 @@ int gh_vcpu_mgr_init(void)
 	gh_register_hooks();
 	init_done = true;
 
-	is_alor = (strcmp(socinfo_get_id_string(), "ALOR") == 0);
+	is_alor = (socinfo_get_id_string() &&
+			strcmp(socinfo_get_id_string(), "ALOR") == 0);
 
 	return 0;
 

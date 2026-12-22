@@ -79,16 +79,16 @@ class BazelBuilder:
     def __init__(
             self, target_list, skip_list, out_dir, cache_dir,
             dry_run, target_build_variant, user_opts, abl_only):
-        self.workspace = os.path.realpath(
-            os.path.join(os.path.dirname(os.path.realpath(__file__)), "..")
-        )
+        script_dir = os.path.dirname(os.path.realpath(__file__))
+        self.workspace = script_dir
+        while not os.path.exists(os.path.join(self.workspace, "tools", "bazel")):
+            parent = os.path.dirname(self.workspace)
+            if parent == self.workspace:
+                logging.error("failed to find Bazel binary under %s", script_dir)
+                sys.exit(1)
+            self.workspace = parent
         self.bazel_bin = os.path.join(self.workspace, "tools", "bazel")
-        if not os.path.exists(self.bazel_bin):
-            logging.error("failed to find Bazel binary at %s", self.bazel_bin)
-            sys.exit(1)
-        self.kernel_dir = os.path.basename(
-            (os.path.dirname(os.path.realpath(__file__)))
-        )
+        self.kernel_dir = os.path.relpath(script_dir, self.workspace)
 
         for t, v in target_list:
             if not t or not v:

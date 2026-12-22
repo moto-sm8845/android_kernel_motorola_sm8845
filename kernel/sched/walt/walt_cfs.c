@@ -456,18 +456,17 @@ retry:
 #if IS_ENABLED(CONFIG_SCHED_MOTO_UNFAIR)
 			// Moto huangzq2: skip long exec mvp tasks like top app or kswapd.
 			if (likely(moto_sched_enabled)) {
-				if (wrq->num_mvp_tasks > 0) {
-					struct walt_task_struct *rq_wts = list_first_entry(&wrq->mvp_tasks, struct walt_task_struct, mvp_list);
-					if (rq_wts != NULL && (rq_wts->mvp_prio == UX_PRIO_TOPAPP || rq_wts->mvp_prio == UX_PRIO_KSWAPD)) {
-						continue;
-				    }
-				}
-				if (wrq->num_mvp_tasks < mvp_min_tasks // least mvp tasks, select it.
-							|| (wrq->num_mvp_tasks == mvp_min_tasks && i == prev_cpu)) {
-				    mvp_min_tasks = wrq->num_mvp_tasks;
+				int num_mvp = READ_ONCE(wrq->num_mvp_tasks);
+				int top_mvp_prio = READ_ONCE(wrq->top_mvp_prio);
+
+				if (top_mvp_prio == UX_PRIO_TOPAPP || top_mvp_prio == UX_PRIO_KSWAPD)
+					continue;
+				if (num_mvp < mvp_min_tasks // least mvp tasks, select it.
+							|| (num_mvp == mvp_min_tasks && i == prev_cpu)) {
+				    mvp_min_tasks = num_mvp;
 				    least_mvp_cpu = i;
 				}
-				if (wrq->num_mvp_tasks > 0)
+				if (num_mvp > 0)
 				    continue;
 			}
 #endif
@@ -1419,6 +1418,8 @@ static void walt_cfs_insert_mvp_task(struct walt_rq *wrq, struct walt_task_struc
 
 	list_add(&wts->mvp_list, pos->prev);
 	wrq->num_mvp_tasks++;
+	wrq->top_mvp_prio = list_first_entry(&wrq->mvp_tasks, struct walt_task_struct,
+					     mvp_list)->mvp_prio;
 }
 
 #if IS_ENABLED(CONFIG_SCHED_MOTO_UNFAIR)
@@ -1437,6 +1438,11 @@ void walt_cfs_deactivate_mvp_task(struct rq *rq, struct task_struct *p)
 	list_del_init(&wts->mvp_list);
 	wts->mvp_prio = WALT_NOT_MVP;
 	wrq->num_mvp_tasks--;
+	if (list_empty(&wrq->mvp_tasks))
+		wrq->top_mvp_prio = WALT_NOT_MVP;
+	else
+		wrq->top_mvp_prio = list_first_entry(&wrq->mvp_tasks, struct walt_task_struct,
+						     mvp_list)->mvp_prio;
 }
 
 /*

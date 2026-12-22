@@ -166,6 +166,8 @@ struct msm_ssphy_qmp {
 	struct dentry       *root;
 	struct qmp_reg_val	*qmp_phy_tune_seq;
 	int			qmp_phy_tune_seq_cnt;
+	struct mutex		tune_lock;
+	size_t			base_size;
 };
 
 static const struct of_device_id msm_usb_id_table[] = {
@@ -1324,13 +1326,15 @@ static int msm_ssphy_qmp_tune_reg_show(struct seq_file *s, void *unused)
 	int i;
 	u32 val;
 	struct msm_ssphy_qmp *phy = s->private;
-	struct qmp_reg_val *tune_seq = phy->qmp_phy_tune_seq;
 
+	mutex_lock(&phy->tune_lock);
 	for (i = 0; i < phy->qmp_phy_tune_seq_cnt; i++) {
-		val = readl_relaxed(phy->base + tune_seq[i].offset);
+		val = readl_relaxed(phy->base + phy->qmp_phy_tune_seq[i].offset);
 		seq_printf(s, "reg[0x%04x] = 0x%08x(0x%08x)\n",
-			tune_seq[i].offset, val, tune_seq[i].val);
+			phy->qmp_phy_tune_seq[i].offset, val,
+			phy->qmp_phy_tune_seq[i].val);
 	}
+	mutex_unlock(&phy->tune_lock);
 
 	return 0;
 }
@@ -1346,14 +1350,17 @@ static ssize_t msm_ssphy_qmp_tune_reg_write(struct file *file,
 	int i;
 	int ret;
 	char buf[64];
+	size_t len;
 	struct qmp_reg_val reg;
 	struct seq_file	*s = file->private_data;
 	struct msm_ssphy_qmp *phy = s->private;
-	struct qmp_reg_val *tune_seq = phy->qmp_phy_tune_seq;
-	int seq_cnt = phy->qmp_phy_tune_seq_cnt;
+	struct qmp_reg_val *tune_seq;
+	int seq_cnt;
 
-	if (copy_from_user(&buf, ubuf, min_t(size_t, sizeof(buf) - 1, count)))
+	len = min_t(size_t, sizeof(buf) - 1, count);
+	if (copy_from_user(buf, ubuf, len))
 		return -EFAULT;
+	buf[len] = '\0';
 
 	ret = sscanf((const char *)buf, "%x, %x", &reg.offset, &reg.val);
 	if (ret != 2) {
@@ -1361,16 +1368,28 @@ static ssize_t msm_ssphy_qmp_tune_reg_write(struct file *file,
 		return -EINVAL;
 	}
 
+	if ((reg.offset & 0x3) || reg.offset > phy->base_size - sizeof(u32)) {
+		pr_err("Invalid ssphy tune register offset 0x%x\n", reg.offset);
+		return -EINVAL;
+	}
+
+	mutex_lock(&phy->tune_lock);
+	tune_seq = phy->qmp_phy_tune_seq;
+	seq_cnt = phy->qmp_phy_tune_seq_cnt;
+
 	for (i = 0; i < seq_cnt; i++) {
 		if (tune_seq[i].offset == reg.offset) {
 			memcpy(&tune_seq[i], &reg, sizeof(reg));
+			mutex_unlock(&phy->tune_lock);
 			return count;
 		}
 	}
 
 	tune_seq = kzalloc(sizeof(reg) * (seq_cnt + 1), GFP_KERNEL);
-	if (!tune_seq)
+	if (!tune_seq) {
+		mutex_unlock(&phy->tune_lock);
 		return -ENOMEM;
+	}
 
 	if (phy->qmp_phy_tune_seq) {
 		memcpy(tune_seq, phy->qmp_phy_tune_seq, sizeof(reg) * seq_cnt);
@@ -1379,6 +1398,7 @@ static ssize_t msm_ssphy_qmp_tune_reg_write(struct file *file,
 	tune_seq[seq_cnt] = reg;
 	phy->qmp_phy_tune_seq = tune_seq;
 	phy->qmp_phy_tune_seq_cnt = seq_cnt + 1;
+	mutex_unlock(&phy->tune_lock);
 
 	return count;
 }
@@ -1410,6 +1430,7 @@ static int msm_ssphy_qmp_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	phy->phy.dev = dev;
+	mutex_init(&phy->tune_lock);
 	msm_ssphy_qmp_get_phy_type(phy, dev);
 
 	if (phy->fw_managed_pwr) {
@@ -1465,6 +1486,7 @@ static int msm_ssphy_qmp_probe(struct platform_device *pdev)
 		ret = PTR_ERR(phy->base);
 		goto err;
 	}
+	phy->base_size = resource_size(res);
 
 	res = platform_get_resource_byname(pdev, IORESOURCE_MEM,
 			"vls_clamp_reg");
@@ -1597,12 +1619,14 @@ static void msm_ssphy_qmp_remove(struct platform_device *pdev)
 	if (!phy)
 		return;
 
+	debugfs_remove_recursive(phy->root);
+	mutex_lock(&phy->tune_lock);
 	if (phy->qmp_phy_tune_seq) {
 		kfree(phy->qmp_phy_tune_seq);
 		phy->qmp_phy_tune_seq = NULL;
 		phy->qmp_phy_tune_seq_cnt = 0;
 	}
-	debugfs_remove_recursive(phy->root);
+	mutex_unlock(&phy->tune_lock);
 	usb_remove_phy(&phy->phy);
 	if (phy->fw_managed_pwr) {
 		msm_ssphy_modeled_d0_to_d3(phy);

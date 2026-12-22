@@ -105,7 +105,6 @@ def define_techpack_modules(target, msm_target, variant):
             "//{}/motorola/drivers/regulator/cam_aw37004:{}_cam_aw37004".format(SOC_MODULES_REPO_PATH, target),
             "//{}/motorola/drivers/sensors:{}_sensors_class".format(SOC_MODULES_REPO_PATH, target),
             "//{}/motorola/drivers/watchdogtest:{}_watchdogtest".format(SOC_MODULES_REPO_PATH, target),
-            "//{}/motorola/drivers/wonder:{}_wonder".format(SOC_MODULES_REPO_PATH, target),
         ])
 
 

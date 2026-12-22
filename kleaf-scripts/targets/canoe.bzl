@@ -68,10 +68,10 @@ def define_canoe():
         defconfigs = [":canoe_perf_vantage_defconfig"],
     )
 
-    # The vantage fragment is appended after the merged defconfig in both the
-    # DDK config and the dtb_build, so it wins on any key it shares with
-    # build_perf_config/build_consolidate_config; currently the key sets are
-    # disjoint.
+    # The vantage fragment is appended after the merged defconfig in the
+    # dtb_build, but in the DDK config it is passed as a dep and merges before
+    # the defconfig targets, so build_perf_config/build_consolidate_config win
+    # on any shared key there. The key sets are currently disjoint.
     define_typical_android_build(
         name = "canoe",
         consolidate_config = build_consolidate_config,

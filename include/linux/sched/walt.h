@@ -237,37 +237,49 @@ extern struct msched_ops *moto_sched_ops;
 extern void set_moto_sched_ops(struct msched_ops *ops);
 
 static inline int moto_task_get_mvp_prio(struct task_struct *p, bool with_inherit) {
-	if (moto_sched_ops != NULL && moto_sched_ops->task_get_mvp_prio != NULL)
-		return moto_sched_ops->task_get_mvp_prio(p, with_inherit);
+	struct msched_ops *ops = READ_ONCE(moto_sched_ops);
+
+	if (ops != NULL && ops->task_get_mvp_prio != NULL)
+		return ops->task_get_mvp_prio(p, with_inherit);
 
 	return -1;
 }
 
 static inline unsigned int moto_task_get_mvp_limit(struct task_struct *p, int mvp_prio) {
-	if (moto_sched_ops != NULL && moto_sched_ops->task_get_mvp_limit != NULL)
-		return moto_sched_ops->task_get_mvp_limit(p, mvp_prio);
+	struct msched_ops *ops = READ_ONCE(moto_sched_ops);
+
+	if (ops != NULL && ops->task_get_mvp_limit != NULL)
+		return ops->task_get_mvp_limit(p, mvp_prio);
 
 	return 0;
 }
 
 static inline void moto_binder_inherit_ux_type(struct task_struct *task) {
-	if (moto_sched_ops != NULL && moto_sched_ops->binder_inherit_ux_type != NULL)
-		return moto_sched_ops->binder_inherit_ux_type(task);
+	struct msched_ops *ops = READ_ONCE(moto_sched_ops);
+
+	if (ops != NULL && ops->binder_inherit_ux_type != NULL)
+		return ops->binder_inherit_ux_type(task);
 }
 
 static inline void moto_binder_clear_inherited_ux_type(struct task_struct *task) {
-	if (moto_sched_ops != NULL && moto_sched_ops->binder_clear_inherited_ux_type != NULL)
-		return moto_sched_ops->binder_clear_inherited_ux_type(task);
+	struct msched_ops *ops = READ_ONCE(moto_sched_ops);
+
+	if (ops != NULL && ops->binder_clear_inherited_ux_type != NULL)
+		return ops->binder_clear_inherited_ux_type(task);
 }
 
 static inline void moto_binder_ux_type_set(struct task_struct *task) {
-	if (moto_sched_ops != NULL && moto_sched_ops->binder_ux_type_set != NULL)
-		return moto_sched_ops->binder_ux_type_set(task);
+	struct msched_ops *ops = READ_ONCE(moto_sched_ops);
+
+	if (ops != NULL && ops->binder_ux_type_set != NULL)
+		return ops->binder_ux_type_set(task);
 }
 
 static inline void moto_queue_ux_task(struct rq *rq, struct task_struct *task, int enqueue) {
-	if (moto_sched_ops != NULL && moto_sched_ops->queue_ux_task != NULL)
-		return moto_sched_ops->queue_ux_task(rq, task, enqueue);
+	struct msched_ops *ops = READ_ONCE(moto_sched_ops);
+
+	if (ops != NULL && ops->queue_ux_task != NULL)
+		return ops->queue_ux_task(rq, task, enqueue);
 }
 #endif
 
