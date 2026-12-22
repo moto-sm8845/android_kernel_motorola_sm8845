@@ -751,6 +751,8 @@ static int pmic_pon_log_open(struct inode *inode, struct file *file)
 static const struct proc_ops pmic_pon_log_operations = {
 	.proc_open		= pmic_pon_log_open,
 	.proc_read		= seq_read,
+	.proc_lseek		= seq_lseek,
+	.proc_release		= single_release,
 };
 #endif
 
@@ -833,8 +835,9 @@ static int pmic_pon_log_probe(struct platform_device *pdev)
 
 #ifdef CONFIG_MOT_PON_LOG
 	/* Create the procfs file at /proc/driver/mot_pon_log */
-	procfs_file = proc_create("driver/mot_pon_log",
-		0440, NULL, &pmic_pon_log_operations);
+	if (ret == 0)
+		procfs_file = proc_create("driver/mot_pon_log",
+			0440, NULL, &pmic_pon_log_operations);
 #endif
 
 	return ret;
