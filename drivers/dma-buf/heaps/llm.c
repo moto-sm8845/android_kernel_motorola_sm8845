@@ -108,10 +108,10 @@ long llmheap_handle_load_data(unsigned long arg)
 		return -EFAULT;
 	}
 
-	if (unlikely(strlen(buf.bin_path) >= LLMHEAP_PATH_MAX)) {
-		pr_err("llmheap: WARNING: func:%s path:%s len:%ld >= %d \n",
-			__func__, buf.bin_path, strlen(buf.bin_path),
-			(unsigned int)LLMHEAP_PATH_MAX);
+	buf.bin_path[LLMHEAP_PATH_MAX - 1] = 0;
+	if (unlikely(strnlen(buf.bin_path, LLMHEAP_PATH_MAX) >= LLMHEAP_PATH_MAX)) {
+		pr_err("llmheap: WARNING: func:%s path too long >= %d\n",
+			__func__, (unsigned int)LLMHEAP_PATH_MAX);
 		return -EINVAL;
 	}
 
@@ -351,13 +351,18 @@ out:
 	pr_info("end read: heap:%lx v:%ld r:%ld t:%ld ret:%d\n",
 		(unsigned long)llm_cache, llm_cache->remained_pages, llm_cache->read_pages,
 		llm_cache->total_pages, ret);
+	if (!cache_enabled()) {
+		struct page **pages;
+
+		spin_lock(&llm_cache->lock);
+		llm_cache->flags |= DBUF_CACHE_DIRECT_RECLAIM;
+		pages = llm_cache->pages;
+		llm_cache->pages = NULL;
+		spin_unlock(&llm_cache->lock);
+		vfree(pages);
+	}
 	dma_buf_put(dbuf);
 	fput(bin_file);
-	if (!cache_enabled()) {
-		llm_cache->flags |= DBUF_CACHE_DIRECT_RECLAIM;
-		vfree(llm_cache->pages);
-		llm_cache->pages = NULL;
-	}
 	return ret >= 0 ? 0 : ret;
 }
 

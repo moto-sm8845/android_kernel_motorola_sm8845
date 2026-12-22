@@ -106,9 +106,9 @@ long llmheap_handle_deposit_file_info(unsigned long arg)
 	}
 
 
-	if (unlikely(strlen(param_data->bin_path) >= LLMHEAP_PATH_MAX)) {
-		pr_err("llmheap: WARNING: path:%s len:%ld >= %d \n",
-			param_data->bin_path, strlen(param_data->bin_path),
+	param_data->bin_path[LLMHEAP_PATH_MAX - 1] = 0;
+	if (unlikely(strnlen(param_data->bin_path, LLMHEAP_PATH_MAX) >= LLMHEAP_PATH_MAX)) {
+		pr_err("llmheap: WARNING: path too long >= %d\n",
 			(unsigned int)LLMHEAP_PATH_MAX);
 		kfree(param_data);
 		return -EINVAL;
@@ -602,7 +602,8 @@ unsigned long llm_cache_shrink(gfp_t gfp_mask, unsigned long nr_to_scan,
 					page = llm_cache->pages[last_valid_idx];					
 				if (!page) {
 					pr_info("last %ld remain %ld\n", last_valid_idx, llm_cache->remained_pages );
-					continue;
+					spin_unlock(&llm_cache->lock);
+					break;
 				}
 				head = compound_head(page);
 				order = compound_order(head);
@@ -624,12 +625,15 @@ unsigned long llm_cache_shrink(gfp_t gfp_mask, unsigned long nr_to_scan,
 			}
 		}
 	}
+	if (llm_cache_dropped) {
+		memcpy(path, llm_cache_dropped->bin_path, LLMHEAP_PATH_MAX);
+		path[LLMHEAP_PATH_MAX - 1] = 0;
+	}
 	rcu_read_unlock();
 	if (found_shrink ) {
 		nr_total+=1;
 	}else if (llm_cache_dropped)
 	{
-		memcpy(path, llm_cache_dropped->bin_path, LLMHEAP_PATH_MAX);
 		if (path[0] != 0) {
 			llm_cache_drop_by_path(path);
 			nr_total+=1;
@@ -655,12 +659,7 @@ static unsigned long dmabuf_cache_shrink_scan(struct shrinker *shrinker,
 	return llm_cache_shrink(sc->gfp_mask, sc->nr_to_scan, NULL);
 }
 
-struct shrinker dmabuf_cache_shrinker = {
-	.count_objects = dmabuf_cache_shrink_count,
-	.scan_objects = dmabuf_cache_shrink_scan,
-	.seeks = DEFAULT_SEEKS,
-	.batch = 0,
-};
+static struct shrinker *dmabuf_cache_shrinker;
 
 int cache_stat_info(char *buf,  int size)
 {
@@ -668,18 +667,26 @@ int cache_stat_info(char *buf,  int size)
 	struct llmheap_buf_cache *llm_cache;
 	int n=0;
 
-	n += snprintf(buf, size,  "Cache Statistics:\n");
+	if (size <= 0)
+		return 0;
+	n += scnprintf(buf + n, size - n, "Cache Statistics:\n");
 	rcu_read_lock();
 	list_for_each_entry_rcu(llm_cache, &llm_cache_list, list) {
+		if (n >= size - 1)
+			break;
 		tot_size = llm_cache->total_pages << PAGE_SHIFT;
 		valid_size = llm_cache->remained_pages << PAGE_SHIFT;
 		read_size = llm_cache->read_pages << PAGE_SHIFT;
-		n += snprintf(buf+n,size-n, "cache:%ld path:%s pos:%llx(byte)-%llx(page) dma_buf:%lx\n",
+		n += scnprintf(buf + n, size - n, "cache:%ld path:%s pos:%llx(byte)-%llx(page) dma_buf:%lx\n",
 				i++, llm_cache->bin_path, llm_cache->pos, llm_cache->pos >> PAGE_SHIFT,
 				(unsigned long)llm_cache->dbuf);
-		n += snprintf(buf+n, size -n, "  state: in_use:%d reclaimed:%lx\n",
+		if (n >= size - 1)
+			break;
+		n += scnprintf(buf + n, size - n, "  state: in_use:%d reclaimed:%lx\n",
 				llm_cache->flags & DBUF_CACHE_IN_USAGE ? 1 : 0, llm_cache->nr_reclaimed);
-		n += snprintf(buf+n, size-n, "  size: t:[%lx pg (%ld M)] v:[%lx pg (%ld M)] r:[%lx pg (%ld M)]\n\n",
+		if (n >= size - 1)
+			break;
+		n += scnprintf(buf + n, size - n, "  size: t:[%lx pg (%ld M)] v:[%lx pg (%ld M)] r:[%lx pg (%ld M)]\n\n",
 				llm_cache->total_pages, tot_size / SZ_1M,
 				llm_cache->remained_pages, valid_size / SZ_1M,
 				llm_cache->read_pages, read_size / SZ_1M);
@@ -692,6 +699,13 @@ int cache_stat_info(char *buf,  int size)
 
 int llm_cache_init(void)
 {
-	shrinker_register(&dmabuf_cache_shrinker);
+	dmabuf_cache_shrinker = shrinker_alloc(0, "llm-dmabuf-cache");
+	if (!dmabuf_cache_shrinker)
+		return -ENOMEM;
+
+	dmabuf_cache_shrinker->count_objects = dmabuf_cache_shrink_count;
+	dmabuf_cache_shrinker->scan_objects = dmabuf_cache_shrink_scan;
+	dmabuf_cache_shrinker->batch = 0;
+	shrinker_register(dmabuf_cache_shrinker);
 	return 0;
 }
