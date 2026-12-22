@@ -284,6 +284,7 @@ struct walt_rq {
 	/* MVP */
 	struct list_head	mvp_tasks;
 	int                     num_mvp_tasks;
+	int			top_mvp_prio;
 	u64			mvp_arrival_time; /* ts when 1st mvp task selected on this cpu */
 	u64			mvp_throttle_time; /* ts when mvp were throttled */
 	bool			skip_mvp;

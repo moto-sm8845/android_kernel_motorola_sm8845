@@ -38,9 +38,11 @@ static void midpoint_qos_remove(void) {
 	midpoint_started = 0;
 	for_each_possible_cpu(cpu) {
 		req = &per_cpu(qos_min_req, cpu);
-		freq_qos_remove_request(req);
+		if (freq_qos_request_active(req))
+			freq_qos_remove_request(req);
 		req = &per_cpu(qos_max_req, cpu);
-		freq_qos_remove_request(req);
+		if (freq_qos_request_active(req))
+			freq_qos_remove_request(req);
 	}
 
 	pr_info("Removed midpoint min qos.\n");
@@ -79,6 +81,8 @@ static void request_freq_qos(struct work_struct *w)
 
 		if (!policy || !policy->governor || !policy->governor->name[0]) {
 			pr_err("%s: cpufreq policy not found for cpu%d\n", __func__, cpu);
+			if (policy)
+				cpufreq_cpu_put(policy);
 			return;
 		}
 
@@ -86,6 +90,7 @@ static void request_freq_qos(struct work_struct *w)
 		if (strcmp(policy->governor->name, "powersave")) {
 			pr_err("%s: exiting as governor is %s\n", __func__,
 					!policy->governor ? "NULL" : policy->governor->name);
+			cpufreq_cpu_put(policy);
 			return;
 		}
 
@@ -143,13 +148,16 @@ void midpoint_init(void)
 */
 void midpoint_stop(void)
 {
+	mutex_lock(&qos_lock);
 	if (!midpoint_started) {
+		mutex_unlock(&qos_lock);
 		return;
 	}
 
 	if (delayed_qos_removal) {
 		schedule_delayed_work(&qos_remove_work, msecs_to_jiffies(post_boot_timeout));
 		pr_info("post-boot lunch\n");
+		mutex_unlock(&qos_lock);
 		return;
 	}
 
@@ -158,4 +166,5 @@ void midpoint_stop(void)
 	{
 		midpoint_qos_remove();
 	}
+	mutex_unlock(&qos_lock);
 }

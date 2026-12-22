@@ -326,7 +326,7 @@ static int walt_lb_pull_tasks(int dst_cpu, int src_cpu,
 #if IS_ENABLED(CONFIG_SCHED_MOTO_UNFAIR)
 	struct task_struct *long_wait_task = NULL;
 	u64 max_wait_time = 0;
-	u64 now = rq_clock(src_rq);
+	u64 now;
 #endif
 
 	BUG_ON(src_cpu == dst_cpu);
@@ -335,6 +335,9 @@ static int walt_lb_pull_tasks(int dst_cpu, int src_cpu,
 	to_higher = check_for_higher_capacity(dst_cpu, src_cpu);
 
 	raw_spin_lock_irqsave(&src_rq->__lock, flags);
+#if IS_ENABLED(CONFIG_SCHED_MOTO_UNFAIR)
+	now = rq_clock(src_rq);
+#endif
 
 	pull_me = NULL;
 	task_visited = 0;
@@ -352,7 +355,7 @@ static int walt_lb_pull_tasks(int dst_cpu, int src_cpu,
 					false))
 			continue;
 #if IS_ENABLED(CONFIG_SCHED_MOTO_UNFAIR)
-		if (pvtask->on_rq_timestamp > 0) {
+		if (pvtask->on_rq_timestamp > 0 && now > pvtask->on_rq_timestamp) {
 			u64 wait_time = now - pvtask->on_rq_timestamp;
 
 			if (wait_time > sysctl_sched_long_preemption_ns && wait_time > max_wait_time) {

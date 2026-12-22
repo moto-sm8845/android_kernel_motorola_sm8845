@@ -5086,6 +5086,7 @@ static void walt_sched_init_rq(struct rq *rq)
 	wrq->notif_pending = false;
 
 	wrq->num_mvp_tasks = 0;
+	wrq->top_mvp_prio = WALT_NOT_MVP;
 	INIT_LIST_HEAD(&wrq->mvp_tasks);
 	wrq->mvp_arrival_time = 0;
 	wrq->mvp_throttle_time = 0;
