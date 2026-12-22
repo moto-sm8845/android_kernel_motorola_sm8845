@@ -954,10 +954,12 @@ struct haptics_chip {
 	uint8_t *rtp_ptr;
 	struct mmap_buf_format *start_buf;
 	struct mmap_buf_format *current_buf;
+	int buf_idx;
 	struct work_struct richtap_stream_work;
 	struct work_struct richtap_erase_work;
 	int16_t pos;
 	atomic_t richtap_mode;
+	atomic_t richtap_pm_active;
 	bool erase_working;
 	uint32_t lower_mv;
 #endif //CONFIG_RICHTAP_FOR_PMIC_ENABLE
@@ -3469,6 +3471,34 @@ static void haptics_runtime_autosuspend_put(struct haptics_chip *chip)
 	pm_runtime_put_autosuspend(chip->dev);
 }
 
+#ifdef CONFIG_RICHTAP_FOR_PMIC_ENABLE
+static int richtap_pm_get(struct haptics_chip *chip)
+{
+	int ret;
+
+	if (atomic_cmpxchg(&chip->richtap_pm_active, 0, 1) == 0) {
+		ret = haptics_runtime_resume_get(chip);
+		if (ret < 0) {
+			atomic_set(&chip->richtap_pm_active, 0);
+			return ret;
+		}
+	}
+	return 0;
+}
+
+static void richtap_pm_put(struct haptics_chip *chip)
+{
+	if (atomic_cmpxchg(&chip->richtap_pm_active, 1, 0) == 1)
+		haptics_runtime_autosuspend_put(chip);
+}
+
+static void richtap_next_buf(struct haptics_chip *chip)
+{
+	chip->buf_idx = (chip->buf_idx + 1) % RICHTAP_MMAP_BUF_SUM;
+	chip->current_buf = &chip->start_buf[chip->buf_idx];
+}
+#endif //CONFIG_RICHTAP_FOR_PMIC_ENABLE
+
 static void haptics_runtime_autosuspend(struct haptics_chip *chip)
 {
 	if (!is_haptics_runtime_pm_enabled(chip))
@@ -4688,35 +4718,41 @@ static irqreturn_t fifo_empty_irq_handler(int irq, void *data)
 			num_rt = num_rt > RICHTAP_PRGM_RELOAD_SIZE ? RICHTAP_PRGM_RELOAD_SIZE : num_rt;
 
 			do {
-				if (chip->current_buf->status == MMAP_BUF_DATA_VALID) {
-					num_val = chip->current_buf->length - chip->pos;
-					if (num_val < 0) {
+				struct mmap_buf_format *buf = chip->current_buf;
+				uint8_t buf_status = READ_ONCE(buf->status);
+
+				if (buf_status == MMAP_BUF_DATA_VALID) {
+					int16_t len = READ_ONCE(buf->length);
+
+					if (len <= 0 || len > RICHTAP_MMAP_BUF_SIZE ||
+							chip->pos < 0 || chip->pos > len) {
 						dev_err(chip->dev, "aac richtap length error, pos = %d, length = %d\n",
-								chip->pos, chip->current_buf->length);
+								chip->pos, len);
 						schedule_work(&chip->richtap_erase_work);
 						goto unlock;
 					}
+					num_val = len - chip->pos;
 
 					if (num_rt >= num_val) {
 						samples_left = (u32)num_val;
 						memcpy(&chip->rtp_ptr[pos],
-								&chip->current_buf->data[chip->pos],
+								&buf->data[chip->pos],
 								samples_left);
 						pos += samples_left;
 						num_rt -= samples_left;
-						chip->current_buf->status = MMAP_BUF_DATA_INVALID;
-						chip->current_buf->length = 0;
-						chip->current_buf = chip->current_buf->kernel_next;
+						WRITE_ONCE(buf->status, MMAP_BUF_DATA_INVALID);
+						WRITE_ONCE(buf->length, 0);
+						richtap_next_buf(chip);
 						chip->pos = 0;
 					} else {
 						memcpy(&chip->rtp_ptr[pos],
-								&chip->current_buf->data[chip->pos],
+								&buf->data[chip->pos],
 								num_rt);
 						chip->pos += num_rt;
 						pos += num_rt;
 						num_rt = 0;
 					}
-				} else if (chip->current_buf->status == MMAP_BUF_DATA_FINISHED) {
+				} else if (buf_status == MMAP_BUF_DATA_FINISHED) {
 					break;
 				} else {
 					if (retry-- <= 0) {
@@ -6871,13 +6907,11 @@ static CLASS_ATTR_RO(lra_impedance);
 #ifdef CONFIG_RICHTAP_FOR_PMIC_ENABLE
 static void richtap_clean_buf(struct haptics_chip *chip, int status)
 {
-	struct mmap_buf_format *opbuf = chip->start_buf;
 	int i;
 
 	for (i = 0; i < RICHTAP_MMAP_BUF_SUM; i++) {
-		opbuf->status = status;
-		opbuf->length = 0;
-		opbuf = opbuf->kernel_next;
+		WRITE_ONCE(chip->start_buf[i].status, status);
+		WRITE_ONCE(chip->start_buf[i].length, 0);
 	}
 }
 
@@ -7003,7 +7037,7 @@ static void richtap_erase_work_proc(struct work_struct *work)
 		rc = haptics_get_fifo_fill_status(chip, &fill);
 		if ((rc < 0) || (atomic_read(&chip->play.fifo_status.is_busy) == 0)) {
 			dev_info(chip->dev, "richtap erase work return %d\n", fill);
-			haptics_runtime_autosuspend_put(chip);
+			richtap_pm_put(chip);
 			return;
 		}
 		if (fill < 24)
@@ -7020,7 +7054,7 @@ static void richtap_erase_work_proc(struct work_struct *work)
 	haptics_set_fifo_empty_threshold(chip, 0);
 	haptics_stop_fifo_play(chip);
 	atomic_set(&chip->richtap_mode, false);
-	haptics_runtime_autosuspend_put(chip);
+	richtap_pm_put(chip);
 	dev_info(chip->dev, "richtap erase work done\n");
 	mutex_unlock(&chip->play.lock);
 }
@@ -7139,17 +7173,18 @@ static void richtap_work_proc(struct work_struct *work)
 	atomic_set(&chip->richtap_mode, true);
 	chip->erase_working = true;
 
-	ret = haptics_runtime_resume_get(chip);
+	ret = richtap_pm_get(chip);
 	if (ret < 0)
 		return;
 
-	while ((count--) && (chip->start_buf->status != MMAP_BUF_DATA_VALID))
+	while ((count--) && (READ_ONCE(chip->start_buf->status) != MMAP_BUF_DATA_VALID))
 		usleep_range(1000, 1001);
 
-	if ((chip->start_buf->length <= 0) ||
-		(chip->start_buf->status != MMAP_BUF_DATA_VALID)) {
+	if ((READ_ONCE(chip->start_buf->length) <= 0) ||
+		(READ_ONCE(chip->start_buf->length) > RICHTAP_MMAP_BUF_SIZE) ||
+		(READ_ONCE(chip->start_buf->status) != MMAP_BUF_DATA_VALID)) {
 		dev_err(chip->dev, "aac richtap first length invalid %d %d ",
-				chip->start_buf->status, chip->start_buf->length);
+				READ_ONCE(chip->start_buf->status), READ_ONCE(chip->start_buf->length));
 		mutex_lock(&chip->play.lock);
 		richtap_clean_buf(chip, MMAP_BUF_DATA_FINISHED);
 		atomic_set(&chip->play.fifo_status.written_done, 1);
@@ -7163,27 +7198,36 @@ static void richtap_work_proc(struct work_struct *work)
 
 	chip->pos = 0;
 	count = 0;
-	chip->current_buf = chip->start_buf;
+	chip->buf_idx = 0;
+	chip->current_buf = &chip->start_buf[0];
 
 	do {
-		if (chip->current_buf->status == MMAP_BUF_DATA_VALID) {
-			if ((tmp_len + chip->current_buf->length) > max_fill_len) {
-				memcpy(&chip->rtp_ptr[tmp_len], chip->current_buf->data,
+		struct mmap_buf_format *buf = chip->current_buf;
+		uint8_t buf_status = READ_ONCE(buf->status);
+
+		if (buf_status == MMAP_BUF_DATA_VALID) {
+			int16_t len = READ_ONCE(buf->length);
+
+			if (len <= 0 || len > RICHTAP_MMAP_BUF_SIZE) {
+				dev_err(chip->dev, "aac richtap length error, length = %d\n", len);
+				goto auto_suspend;
+			}
+			if ((tmp_len + len) > max_fill_len) {
+				memcpy(&chip->rtp_ptr[tmp_len], buf->data,
 						(max_fill_len - tmp_len));
 				chip->pos = max_fill_len - tmp_len;
 				tmp_len = max_fill_len;
 				dev_info(chip->dev, "first full\n");
 			} else {
-				memcpy(&chip->rtp_ptr[tmp_len], chip->current_buf->data,
-						chip->current_buf->length);
-				tmp_len += chip->current_buf->length;
-				chip->current_buf->status = MMAP_BUF_DATA_INVALID;
-				chip->current_buf->length = 0;
+				memcpy(&chip->rtp_ptr[tmp_len], buf->data, len);
+				tmp_len += len;
+				WRITE_ONCE(buf->status, MMAP_BUF_DATA_INVALID);
+				WRITE_ONCE(buf->length, 0);
 				chip->pos = 0;
-				chip->current_buf = chip->current_buf->kernel_next;
+				richtap_next_buf(chip);
 				break;
 			}
-		} else if (chip->current_buf->status == MMAP_BUF_DATA_FINISHED) {
+		} else if (buf_status == MMAP_BUF_DATA_FINISHED) {
 			break;
 		} else {
 			usleep_range(1000, 1001);
@@ -7220,7 +7264,7 @@ static void richtap_work_proc(struct work_struct *work)
 		dev_err(chip->dev, "aac RichTap richtap_playback fail, rc=%d\n", ret);
 	return;
 auto_suspend:
-	haptics_runtime_autosuspend_put(chip);
+	richtap_pm_put(chip);
 }
 
 /*****************************************************
@@ -7272,7 +7316,7 @@ static long richtap_file_unlocked_ioctl(struct file *file, unsigned int cmd, uns
 		cancel_work_sync(&chip->richtap_erase_work);
 		richtap_rc_clk_disable(chip);
 
-		ret = haptics_runtime_resume_get(chip);
+		ret = richtap_pm_get(chip);
 		if (ret < 0)
 			break;
 		if (copy_from_user(chip->rtp_ptr, (void __user *)arg,
@@ -7311,7 +7355,7 @@ static long richtap_file_unlocked_ioctl(struct file *file, unsigned int cmd, uns
 		schedule_work(&chip->richtap_erase_work);
 		break;
 	case RICHTAP_OFF_MODE:
-		haptics_runtime_autosuspend_put(chip);
+		richtap_pm_put(chip);
 		break;
 	case RICHTAP_GET_F0:
 		ret = richtap_get_lra_frequency_hz(chip, &tmp);
@@ -7334,9 +7378,9 @@ static long richtap_file_unlocked_ioctl(struct file *file, unsigned int cmd, uns
 		cancel_work_sync(&chip->richtap_stream_work);
 		mutex_lock(&chip->play.lock);
 		haptics_stop_fifo_play(chip);
+		richtap_clean_buf(chip, MMAP_BUF_DATA_INVALID);
 		mutex_unlock(&chip->play.lock);
 		schedule_work(&chip->richtap_stream_work);
-		richtap_clean_buf(chip, MMAP_BUF_DATA_INVALID);
 		break;
 	case RICHTAP_STOP_MODE:
 		cancel_work_sync(&chip->richtap_stream_work);
@@ -7347,7 +7391,7 @@ static long richtap_file_unlocked_ioctl(struct file *file, unsigned int cmd, uns
 		haptics_stop_fifo_play(chip);
 		atomic_set(&chip->richtap_mode, false);
 		mutex_unlock(&chip->play.lock);
-		haptics_runtime_autosuspend_put(chip);
+		richtap_pm_put(chip);
 		break;
 	case RICHTAP_F0_UPDATE:
 		break;
@@ -7358,7 +7402,7 @@ static long richtap_file_unlocked_ioctl(struct file *file, unsigned int cmd, uns
 
 	return ret;
 auto_suspend:
-	haptics_runtime_autosuspend_put(chip);
+	richtap_pm_put(chip);
 	return ret;
 }
 
@@ -7876,18 +7920,16 @@ static int haptics_probe(struct platform_device *pdev)
 		dev_err(chip->dev, "Error __get_free_pages failed\n");
 		goto destroy_richtap;
 	}
-	SetPageReserved(virt_to_page(chip->start_buf));
 	{
-		struct mmap_buf_format *temp;
-		uint32_t i = 0;
+		uint32_t i;
 
-		temp = chip->start_buf;
-		for (i = 1; i < RICHTAP_MMAP_BUF_SUM; i++) {
-			temp->kernel_next = (chip->start_buf + i);
-			temp = temp->kernel_next;
-		}
-		temp->kernel_next = chip->start_buf;
+		memset(chip->start_buf, 0, PAGE_SIZE << RICHTAP_MMAP_PAGE_ORDER);
+		for (i = 0; i < (1U << RICHTAP_MMAP_PAGE_ORDER); i++)
+			SetPageReserved(virt_to_page((char *)chip->start_buf +
+					(i << PAGE_SHIFT)));
 	}
+	chip->buf_idx = 0;
+	chip->current_buf = &chip->start_buf[0];
 
 	INIT_WORK(&chip->richtap_stream_work, richtap_work_proc);
 	INIT_WORK(&chip->richtap_erase_work, richtap_erase_work_proc);
@@ -7895,6 +7937,7 @@ static int haptics_probe(struct platform_device *pdev)
 	misc_register(&richtap_misc);
 
 	atomic_set(&chip->richtap_mode, false);
+	atomic_set(&chip->richtap_pm_active, 0);
 	g_richtap_ptr = chip;
 #endif //CONFIG_RICHTAP_FOR_PMIC_ENABLE
 
@@ -7984,6 +8027,9 @@ static void haptics_remove(struct platform_device *pdev)
 	haptics_remove_debugfs(chip);
 
 #ifdef CONFIG_RICHTAP_FOR_PMIC_ENABLE
+	cancel_work_sync(&chip->richtap_stream_work);
+	cancel_work_sync(&chip->richtap_erase_work);
+	misc_deregister(&richtap_misc);
 	kfree(chip->rtp_ptr);
 	free_pages((unsigned long)chip->start_buf, RICHTAP_MMAP_PAGE_ORDER);
 #endif //CONFIG_RICHTAP_FOR_PMIC_ENABLE
