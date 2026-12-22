@@ -91,6 +91,10 @@ moto_perf_vantage_config = {
     "CONFIG_MOT_SENSOR_PRE_POWERUP": "n",
     "CONFIG_MOT_STABILITY_FIXES": "y",
     "CONFIG_WLC_OVERHEAT_PROTECT": "y",
+    # CONFIG_MSC_BQ_PIN_SHORT_PANIC omitted: the stock vantage fragment enables
+    # it, but it turns a BQ pin-short report into BUG_ON() in
+    # charge_pump_glink.c and panics the device; leave it off until the charger
+    # path is verified on hardware.
     # CONFIG_WONDER_SUPPORT omitted: qcacld-3.0 (WLAN.LA.2.0.r3-10800) expects
     # WonderTap 1.7+ struct wondertap_station_info, while motorola/drivers/wonder
     # in this tree implements WONDER_VERSION_1_6_3.

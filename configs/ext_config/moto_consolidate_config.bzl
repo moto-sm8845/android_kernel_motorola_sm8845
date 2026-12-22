@@ -10,6 +10,9 @@ moto_consolidate_config = {
     "CONFIG_MMI_DEVICE_DTBS": "y",
     "CONFIG_VANTAGE_DTB": "y",
     "CONFIG_AVR_DTB": "y",
+    # HYBRIDSWAP_ZRAM depends on !ZRAM; the GKI defconfig enables ZRAM=m,
+    # which silently drops the hybridswap zram driver unless it is turned off.
+    "CONFIG_ZRAM": "n",
     "CONFIG_HYBRIDSWAP_ZRAM": "m",
 
     "CONFIG_HYBRIDSWAP": "y",

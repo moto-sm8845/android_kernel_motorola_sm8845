@@ -68,6 +68,10 @@ def define_canoe():
         defconfigs = [":canoe_perf_vantage_defconfig"],
     )
 
+    # The vantage fragment is appended after the merged defconfig in both the
+    # DDK config and the dtb_build, so it wins on any key it shares with
+    # build_perf_config/build_consolidate_config; currently the key sets are
+    # disjoint.
     define_typical_android_build(
         name = "canoe",
         consolidate_config = build_consolidate_config,
@@ -76,6 +80,14 @@ def define_canoe():
         perf_build_img_opts = perf_build_img_opts,
         consolidate_kwargs = {
             "config_path": "configs/canoe_consolidate.bzl",
+            "extra_defconfig_fragments": select({
+                ":moto_product_vantage": [":canoe_perf_vantage_defconfig"],
+                "//conditions:default": [],
+            }),
+            "extra_ddk_config_deps": select({
+                ":moto_product_vantage": [":canoe_perf_vantage_config_info"],
+                "//conditions:default": [],
+            }),
         },
         perf_kwargs = {
             "config_path": "configs/canoe_perf.bzl",
