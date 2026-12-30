@@ -80,6 +80,16 @@ def define_canoe():
         perf_build_img_opts = perf_build_img_opts,
         consolidate_kwargs = {
             "config_path": "configs/canoe_consolidate.bzl",
+            "dtb_image_src": select({
+                ":moto_product_vantage": ":canoe_consolidate_dtb_build/alor-vantage-base.dtb",
+                ":moto_product_avr": ":canoe_consolidate_dtb_build/alor-avr-base.dtb",
+                "//conditions:default": ":canoe_consolidate_dtb_build/alor-vantage-base.dtb",
+            }),
+            "dtbo_config": select({
+                ":moto_product_vantage": "//vendor/motorola/sm8845-devicetrees:vantage_dtbo_config",
+                ":moto_product_avr": "//vendor/motorola/sm8845-devicetrees:avr_dtbo_config",
+                "//conditions:default": None,
+            }),
             "extra_defconfig_fragments": select({
                 ":moto_product_vantage": [":canoe_perf_vantage_defconfig"],
                 "//conditions:default": [],
@@ -91,6 +101,16 @@ def define_canoe():
         },
         perf_kwargs = {
             "config_path": "configs/canoe_perf.bzl",
+            "dtb_image_src": select({
+                ":moto_product_vantage": ":canoe_perf_dtb_build/alor-vantage-base.dtb",
+                ":moto_product_avr": ":canoe_perf_dtb_build/alor-avr-base.dtb",
+                "//conditions:default": ":canoe_perf_dtb_build/alor-vantage-base.dtb",
+            }),
+            "dtbo_config": select({
+                ":moto_product_vantage": "//vendor/motorola/sm8845-devicetrees:vantage_dtbo_config",
+                ":moto_product_avr": "//vendor/motorola/sm8845-devicetrees:avr_dtbo_config",
+                "//conditions:default": None,
+            }),
             "extra_defconfig_fragments": select({
                 ":moto_product_vantage": [":canoe_perf_vantage_defconfig"],
                 "//conditions:default": [],

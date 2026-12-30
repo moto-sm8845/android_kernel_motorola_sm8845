@@ -57,6 +57,8 @@ def define_single_android_build(
         base_kernel,
         build_img_opts = None,
         dtb_target = None,
+        dtb_image_src = None,
+        dtbo_config = None,
         ddk_config_deps = None,
         extra_ddk_config_deps = None,
         extra_defconfig_fragments = None,
@@ -158,7 +160,7 @@ def define_single_android_build(
     )
 
     if dtb_target:
-        dtb_list, dtbo_list, techpack_dtbo_list, custom_dtbo_img_list = define_qcom_dtbs(
+        dtb_list, dtbo_list, custom_dtbo_img_list = define_qcom_dtbs(
             stem = stem,
             target = dtb_target,
             defconfig = "//common:arch/arm64/configs/gki_defconfig",
@@ -168,7 +170,6 @@ def define_single_android_build(
     else:
         dtb_list = None
         dtbo_list = None
-        techpack_dtbo_list = []
         custom_dtbo_img_list = []
 
     native.alias(
@@ -216,12 +217,19 @@ def define_single_android_build(
         out = "{}/system_dlkm.modules.blocklist".format(stem),
     )
 
+    resolved_dtbo_config = dtbo_config if dtbo_config != None else select({
+        ":dtbo_config_unset": None,
+        "//conditions:default": ":dtbo_config",
+    })
+
     kernel_images(
         name = "{}_images".format(stem),
         kernel_modules_install = ":{}_modules_install".format(stem),
         kernel_build = "{}_dtb_build".format(stem),
         base_kernel_images = "{}_images".format(base_kernel),
+        boot_image_outs = ["ramdisk.lz4"] if dtb_image_src != None else None,
         dtbo_srcs = [":{}_dtb_build/{}".format(stem, dtbo) for dtbo in dtbo_list] if dtbo_list else None,
+        dtbo_config = resolved_dtbo_config,
         build_vendor_boot = True,
         build_vendor_kernel_boot = False,
         build_initramfs = True,
@@ -431,35 +439,27 @@ def define_single_android_build(
         if board_bc_extras:
             dist_data.append("{}_extra_bootconfig".format(stem))
 
-    dist_data.extend(define_techpack_modules(stem, name, variant))
+    if dtb_image_src != None:
+        copy_file(
+            name = "{}_product_dtb_image".format(stem),
+            src = dtb_image_src,
+            out = "{}/dtb.img".format(stem),
+        )
+        dist_data.append(":{}_product_dtb_image".format(stem))
 
-    techpack_dtbo_targets = [
-        ":{}_dtb_build/{}".format(stem, dtbo)
-        for dtbo in techpack_dtbo_list
-    ]
+    dist_data.extend(define_techpack_modules(stem, name, variant))
 
     pkg_files(
         name = "{}_dist_files".format(stem),
         srcs = dist_data,
-        excludes = gki_module_excludes + techpack_dtbo_targets,
+        excludes = gki_module_excludes,
         visibility = ["//visibility:private"],
         strip_prefix = strip_prefix.files_only(),
     )
 
-    dist_pkg_files = [":{}_dist_files".format(stem)]
-    if techpack_dtbo_targets:
-        pkg_files(
-            name = "{}_techpack_dtbo_dist_files".format(stem),
-            srcs = techpack_dtbo_targets,
-            prefix = "dtbo-techpack",
-            visibility = ["//visibility:private"],
-            strip_prefix = strip_prefix.files_only(),
-        )
-        dist_pkg_files.append(":{}_techpack_dtbo_dist_files".format(stem))
-
     pkg_install(
         name = "{}_dist".format(stem),
-        srcs = dist_pkg_files,
+        srcs = [":{}_dist_files".format(stem)],
         destdir = "out/msm-kernel-{}-{}/dist".format(name, variant),
     )
 

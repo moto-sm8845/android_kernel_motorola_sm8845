@@ -1,8 +1,20 @@
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
-load(":kleaf-scripts/msm_kernel_extensions.bzl", "get_custom_dtbo_img_list", "get_dtb_list", "get_dtbo_list", "get_dtstree", "get_techpack_dtbo_list")
+load(":kleaf-scripts/msm_kernel_extensions.bzl", "get_custom_dtbo_img_list", "get_dtb_list", "get_dtbo_list", "get_dtstree")
 load("//build/kernel/kleaf:kernel.bzl", "kernel_build", "kernel_build_config")
 
 def define_qcom_dtb_setup():
+    native.filegroup(name = "empty_dtbo_config")
+
+    native.label_flag(
+        name = "dtbo_config",
+        build_setting_default = ":empty_dtbo_config",
+    )
+
+    native.config_setting(
+        name = "dtbo_config_unset",
+        flag_values = {":dtbo_config": ":empty_dtbo_config"},
+    )
+
     write_file(
         name = "dtb_build_config",
         out = "build.config.qcom.dtbs",
@@ -49,7 +61,6 @@ def define_qcom_dtbs(
         A list:
         - dtb_list: base DTBs built
         - dtbo_list: board DTBOs built
-        - techpack_dtbo_list: techpack overlay DTBOs built
         - custom_dtbo_img_list: custom dtbo.img descriptors
     """
 
@@ -69,7 +80,6 @@ def define_qcom_dtbs(
 
     dtb_list = get_dtb_list(target)
     dtbo_list = get_dtbo_list(target)
-    techpack_dtbo_list = get_techpack_dtbo_list(target)
     custom_dtbo_img_list = get_custom_dtbo_img_list(target)
 
     post_defconfig_fragments = [
@@ -87,7 +97,7 @@ def define_qcom_dtbs(
         ],
         build_config = ":{}.build.config.qcom.dtb".format(stem),
         dtstree = get_dtstree(target),
-        outs = dtb_list + dtbo_list + techpack_dtbo_list + ["vmlinux", "Module.symvers", "Image", "System.map", ".config"],
+        outs = dtb_list + dtbo_list + ["vmlinux", "Module.symvers", "Image", "System.map", ".config"],
         base_kernel = ":{}_base_kernel".format(stem),
         kconfig_ext = ":kconfig.msm.generated",
         makefile = "//common:Makefile",
@@ -98,5 +108,5 @@ def define_qcom_dtbs(
         ],
         visibility = ["//visibility:public"],
     )
-    return [dtb_list, dtbo_list, techpack_dtbo_list, custom_dtbo_img_list]
+    return [dtb_list, dtbo_list, custom_dtbo_img_list]
 
